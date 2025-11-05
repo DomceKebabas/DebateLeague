@@ -1,0 +1,40 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DebateLeague.API", "DebateLeague.API\DebateLeague.API.csproj", "{13FB602E-5263-4C26-842B-5BECB2613880}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DebateLeague.Application", "DebateLeague.Application\DebateLeague.Application.csproj", "{5EADCD7A-C33B-49B8-A391-D370A940F3B9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DebateLeague.Domain", "DebateLeague.Domain\DebateLeague.Domain.csproj", "{F840CECA-C288-46DE-9E79-E7C206B20804}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DebateLeague.Infrastructure", "DebateLeague.Infrastructure\DebateLeague.Infrastructure.csproj", "{A0DDB4E7-FCD9-42D6-81EF-9FAC327E1A7C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DebateLeague.Tests", "DebateLeague.Tests\DebateLeague.Tests.csproj", "{0D1F05A9-4191-4732-8FA2-E42862BCA60A}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{13FB602E-5263-4C26-842B-5BECB2613880}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{13FB602E-5263-4C26-842B-5BECB2613880}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{13FB602E-5263-4C26-842B-5BECB2613880}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{13FB602E-5263-4C26-842B-5BECB2613880}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5EADCD7A-C33B-49B8-A391-D370A940F3B9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5EADCD7A-C33B-49B8-A391-D370A940F3B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5EADCD7A-C33B-49B8-A391-D370A940F3B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5EADCD7A-C33B-49B8-A391-D370A940F3B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F840CECA-C288-46DE-9E79-E7C206B20804}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F840CECA-C288-46DE-9E79-E7C206B20804}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F840CECA-C288-46DE-9E79-E7C206B20804}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F840CECA-C288-46DE-9E79-E7C206B20804}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A0DDB4E7-FCD9-42D6-81EF-9FAC327E1A7C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A0DDB4E7-FCD9-42D6-81EF-9FAC327E1A7C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A0DDB4E7-FCD9-42D6-81EF-9FAC327E1A7C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A0DDB4E7-FCD9-42D6-81EF-9FAC327E1A7C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0D1F05A9-4191-4732-8FA2-E42862BCA60A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0D1F05A9-4191-4732-8FA2-E42862BCA60A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0D1F05A9-4191-4732-8FA2-E42862BCA60A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0D1F05A9-4191-4732-8FA2-E42862BCA60A}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
