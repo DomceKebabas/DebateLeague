@@ -4,7 +4,7 @@ public class Argument
 {
     public int Id { get; set; }
     public int DebateRoundId { get; set; }
-    public int UserId { get; set; }
+    public string UserId { get; set; } = string.Empty;
     public string Content { get; set; } = string.Empty;
     public bool IsPro { get; set; } // true = pro, false = con
     public bool IsAI { get; set; } = false;

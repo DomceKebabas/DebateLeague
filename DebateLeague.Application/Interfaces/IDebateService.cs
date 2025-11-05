@@ -1,8 +1,18 @@
-﻿using DebateLeague.Domain.Entities;
+﻿using DebateLeague.Application.DTOs.AIResult;
+using DebateLeague.Application.DTOs.Argument;
+using DebateLeague.Application.DTOs.DebateRound;
+using DebateLeague.Domain.Entities;
 
 namespace DebateLeague.Application.Interfaces;
 
 public interface IDebateService
 {
     Task<List<DebateRound>> GetActiveDebatesAsync();
+    Task<DebateRoundReadDto?> GetDebateByIdAsync(int id);
+    Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto);
+    Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto);
+    Task<bool> DeleteDebateAsync(int id);
+    Task<bool> CloseDebateAsync(int id);
+    Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId);
+    Task<AIResultReadDto?> GetDebateResultAsync(int debateId);
 }
