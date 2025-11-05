@@ -1,6 +1,7 @@
+using DebateLeague.Application.Data;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Application.Services;
-using DebateLeague.Infrastructure.Data;
+using DebateLeague.Application.Data;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +17,7 @@ builder.Services.AddDbContext<DebateDbContext>(opt =>
 
 // Application services
 builder.Services.AddScoped<IDebateService, DebateService>();
+builder.Services.AddScoped<IGroupService, GroupService>();
 
 var app = builder.Build();
 
