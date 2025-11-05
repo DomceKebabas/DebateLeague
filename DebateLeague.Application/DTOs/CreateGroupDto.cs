@@ -1,6 +1,6 @@
 ﻿namespace DebateLeague.Application.DTOs;
 
-public class DebateDTO
+public class CreateGroupDto
 {
     
 }
