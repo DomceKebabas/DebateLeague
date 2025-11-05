@@ -1,6 +1,8 @@
-﻿namespace DebateLeague.Application.Services;
+﻿using DebateLeague.Application.Interfaces;
 
-public class AIService
+namespace DebateLeague.Application.Services;
+
+public class AIService : IAIService
 {
     
 }

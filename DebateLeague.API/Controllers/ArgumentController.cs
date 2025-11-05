@@ -1,6 +1,10 @@
-﻿namespace DebateLeague.API.Controllers;
+﻿using Microsoft.AspNetCore.Mvc;
 
-public class ArgumentController
+namespace DebateLeague.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class ArgumentController : ControllerBase
 {
     
 }

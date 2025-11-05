@@ -1,6 +1,8 @@
-﻿namespace DebateLeague.API.Hubs;
+﻿using Microsoft.AspNetCore.SignalR;
 
-public class DebateHub
+namespace DebateLeague.API.Hubs;
+
+public class DebateHub : Hub
 {
     
 }

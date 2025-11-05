@@ -1,6 +1,8 @@
-﻿namespace DebateLeague.Application.Services;
+﻿using DebateLeague.Application.Interfaces;
 
-public class GroupService
+namespace DebateLeague.Application.Services;
+
+public class GroupService : IGroupService
 {
     
 }
