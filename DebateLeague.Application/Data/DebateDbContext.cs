@@ -1,7 +1,7 @@
 ﻿using DebateLeague.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
-namespace DebateLeague.Infrastructure.Data;
+namespace DebateLeague.Application.Data;
 
 public class DebateDbContext : DbContext
 {
