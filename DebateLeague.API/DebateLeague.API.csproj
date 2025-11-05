@@ -18,8 +18,4 @@
       <ProjectReference Include="..\DebateLeague.Infrastructure\DebateLeague.Infrastructure.csproj" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Folder Include="Hubs\" />
-    </ItemGroup>
-
 </Project>

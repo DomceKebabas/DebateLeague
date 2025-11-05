@@ -27,10 +27,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Folder Include="BackgroundJobs\" />
       <Folder Include="Data\Configurations\" />
-      <Folder Include="ExternalServices\" />
-      <Folder Include="Repositories\" />
     </ItemGroup>
 
 </Project>
