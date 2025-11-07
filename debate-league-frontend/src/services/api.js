@@ -1,40 +1,195 @@
 const API_BASE = 'http://localhost:5024/api';
 
+const getAuthHeader = () => {
+  const token = localStorage.getItem('token');
+  return token ? { 'Authorization': `Bearer ${token}` } : {};
+};
+
+const handleResponse = async (response) => {
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ message: 'Request failed' }));
+    throw new Error(error.message || 'Request failed');
+  }
+  return response.json();
+};
+
 export const api = {
   auth: {
     login: async (email, password) => {
-      return { user: { id: '1', username: 'TestUser', email }, token: 'mock-token' };
+      const response = await fetch(`${API_BASE}/Auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      return handleResponse(response);
     },
+    
     register: async (username, email, password) => {
-      return { user: { id: '1', username, email }, token: 'mock-token' };
+      const response = await fetch(`${API_BASE}/Auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password })
+      });
+      return handleResponse(response);
     },
-    getCurrentUser: async (token) => {
-      return { id: '1', username: 'TestUser', email: 'test@test.com' };
+    
+    getCurrentUser: async () => {
+      const response = await fetch(`${API_BASE}/Auth/me`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
     }
   },
+
   groups: {
     getAll: async () => {
-      return [
-        { id: 1, name: 'Philosophy Debates', ownerName: 'John', memberCount: 15, createdAt: new Date() },
-        { id: 2, name: 'Tech Ethics', ownerName: 'Sarah', memberCount: 8, createdAt: new Date() }
-      ];
+      const response = await fetch(`${API_BASE}/Group`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
     },
+    
+    getById: async (id) => {
+      const response = await fetch(`${API_BASE}/Group/${id}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
     create: async (name, ownerId) => {
-      return { id: 3, name, ownerName: 'You', memberCount: 1, createdAt: new Date() };
+      const response = await fetch(`${API_BASE}/Group`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ name, ownerId })
+      });
+      return handleResponse(response);
+    },
+    
+    join: async (groupId) => {
+      const response = await fetch(`${API_BASE}/Group/${groupId}/join`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    leave: async (groupId) => {
+      const response = await fetch(`${API_BASE}/Group/${groupId}/leave`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    getMembers: async (groupId) => {
+      const response = await fetch(`${API_BASE}/Group/${groupId}/members`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
     }
   },
+
   debates: {
-    getActive: async (groupId) => {
-      return [
-        {
-          id: 1,
-          topic: 'Should AI be regulated by governments?',
-          startDate: new Date(),
-          endDate: new Date(Date.now() + 3600000),
-          status: 'Active',
-          groupId: 1
-        }
-      ];
+    getActive: async (groupId = null) => {
+      const url = groupId 
+        ? `${API_BASE}/Debate/active?groupId=${groupId}`
+        : `${API_BASE}/Debate/active`;
+      const response = await fetch(url, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    getById: async (id) => {
+      const response = await fetch(`${API_BASE}/Debate/${id}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    create: async (topic, startDate, endDate, groupId) => {
+      const response = await fetch(`${API_BASE}/Debate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ topic, startDate, endDate, groupId })
+      });
+      return handleResponse(response);
+    },
+    
+    vote: async (debateId, isPro) => {
+      const response = await fetch(`${API_BASE}/Debate/${debateId}/vote`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ isPro })
+      });
+      return handleResponse(response);
+    },
+    
+    getArguments: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Debate/${debateId}/arguments`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    getResult: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Debate/${debateId}/result`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    }
+  },
+
+  arguments: {
+    create: async (debateRoundId, content, isPro, isAI = false) => {
+      const response = await fetch(`${API_BASE}/Argument`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ debateRoundId, content, isPro, isAI })
+      });
+      return handleResponse(response);
+    },
+    
+    getById: async (id) => {
+      const response = await fetch(`${API_BASE}/Argument/${id}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    update: async (id, content) => {
+      const response = await fetch(`${API_BASE}/Argument/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ content })
+      });
+      return handleResponse(response);
+    },
+    
+    delete: async (id) => {
+      const response = await fetch(`${API_BASE}/Argument/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeader()
+      });
+      if (!response.ok) {
+        throw new Error('Failed to delete argument');
+      }
+      return true;
     }
   }
 };

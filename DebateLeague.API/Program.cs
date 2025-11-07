@@ -1,5 +1,6 @@
 using System.Text;
 using DebateApp.Interfaces;
+using DebateLeague.API.Hubs;
 using DebateLeague.Application.Data;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Application.Services;
@@ -10,6 +11,7 @@ using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddSignalR();
 // Add CORS
 builder.Services.AddCors(options =>
 {
@@ -98,6 +100,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowReactApp"); // Must be before UseAuthentication and UseAuthorization
+app.MapHub<DebateHub>("/chathub");
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
