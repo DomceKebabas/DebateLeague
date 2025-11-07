@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, CheckCircle, XCircle, Send, Trophy, TrendingUp, Star } from 'lucide-react';
+import { Clock, CheckCircle, XCircle, Send, Trophy, TrendingUp, Star, Wifi, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
+import { signalRService } from '../services/signalRService';
 
 const formatTimeRemaining = (endDate) => {
   const now = new Date();
@@ -23,73 +24,176 @@ export default function DebateRoomScreen({ groupId, onBack }) {
   const [debate, setDebate] = useState(null);
   const [phase, setPhase] = useState('voting');
   const [vote, setVote] = useState(null);
-  const [arguments, setArguments] = useState([]);
+  const [debateArguments, setDebateArguments] = useState([]);
+  const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
-  const { user } = useAuth();
+  const [isConnected, setIsConnected] = useState(false);
+  const [typingUsers, setTypingUsers] = useState(new Set());
+  const [onlineUsers, setOnlineUsers] = useState(new Set());
+  const { user, token } = useAuth();
   const messagesEndRef = useRef(null);
-  const pollInterval = useRef(null);
+  const typingTimeoutRef = useRef(null);
 
   useEffect(() => {
-    loadDebate();
+    initializeRoom();
     return () => {
-      if (pollInterval.current) {
-        clearInterval(pollInterval.current);
-      }
+      cleanupRoom();
     };
-  }, [groupId]);
-
-  useEffect(() => {
-    if (debate && phase === 'debating') {
-      loadArguments();
-      // Poll for new arguments every 5 seconds
-      pollInterval.current = setInterval(loadArguments, 5000);
-    }
-    return () => {
-      if (pollInterval.current) {
-        clearInterval(pollInterval.current);
-      }
-    };
-  }, [debate, phase]);
+  }, [groupId, token]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [arguments]);
+  }, [messages, debateArguments]);
 
-  const loadDebate = async () => {
+  const initializeRoom = async () => {
     try {
       setLoading(true);
       setError(null);
-      const debates = await api.debates.getActive(groupId);
-      
-      if (debates.length > 0) {
-        setDebate(debates[0]);
-        
-        // Check if debate has ended
-        const endDate = new Date(debates[0].endDate);
-        if (endDate < new Date()) {
-          setPhase('results');
-          loadResult(debates[0].id);
-        }
+
+      // Load debate data
+      await loadDebate();
+      await loadMessages();
+
+      // Connect to SignalR
+      if (token) {
+        await connectToSignalR();
       }
     } catch (err) {
-      setError(err.message || 'Failed to load debate');
-      console.error('Failed to load debate:', err);
+      setError(err.message || 'Failed to initialize room');
+      console.error('Failed to initialize room:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const loadArguments = async () => {
-    if (!debate) return;
-    
+  const connectToSignalR = async () => {
     try {
-      const args = await api.debates.getArguments(debate.id);
-      setArguments(args);
+      await signalRService.connect(token);
+      await signalRService.joinGroup(groupId);
+      setIsConnected(true);
+
+      // Set up event listeners
+      const unsubscribeMessage = signalRService.onMessage((message) => {
+        setMessages(prev => [...prev, message]);
+      });
+
+      const unsubscribeUserJoined = signalRService.onUserJoined((username) => {
+        setOnlineUsers(prev => new Set([...prev, username]));
+        setMessages(prev => [...prev, {
+          id: Date.now(),
+          content: `${username} joined the debate`,
+          isSystem: true,
+          timestamp: new Date()
+        }]);
+      });
+
+      const unsubscribeUserLeft = signalRService.onUserLeft((username) => {
+        setOnlineUsers(prev => {
+          const updated = new Set(prev);
+          updated.delete(username);
+          return updated;
+        });
+        setMessages(prev => [...prev, {
+          id: Date.now(),
+          content: `${username} left the debate`,
+          isSystem: true,
+          timestamp: new Date()
+        }]);
+      });
+
+      const unsubscribeNewArgument = signalRService.onNewArgument((debateId, argument) => {
+        if (debate && debate.id === debateId) {
+          setDebateArguments(prev => [...prev, argument]);
+        }
+      });
+
+      const unsubscribeNewVote = signalRService.onNewVote((debateId, username, isPro) => {
+        setMessages(prev => [...prev, {
+          id: Date.now(),
+          content: `${username} voted ${isPro ? 'PRO' : 'CON'}`,
+          isSystem: true,
+          timestamp: new Date()
+        }]);
+      });
+
+      const unsubscribeTyping = signalRService.onTyping((username, isTyping) => {
+        setTypingUsers(prev => {
+          const updated = new Set(prev);
+          if (isTyping) {
+            updated.add(username);
+          } else {
+            updated.delete(username);
+          }
+          return updated;
+        });
+      });
+
+      const unsubscribeResults = signalRService.onDebateResults((debateId, results) => {
+        if (debate && debate.id === debateId) {
+          setResult(results);
+          setPhase('results');
+        }
+      });
+
+      // Store cleanup functions
+      return () => {
+        unsubscribeMessage();
+        unsubscribeUserJoined();
+        unsubscribeUserLeft();
+        unsubscribeNewArgument();
+        unsubscribeNewVote();
+        unsubscribeTyping();
+        unsubscribeResults();
+      };
+    } catch (err) {
+      console.error('SignalR connection failed:', err);
+      setIsConnected(false);
+    }
+  };
+
+  const cleanupRoom = async () => {
+    try {
+      if (signalRService.isConnected()) {
+        await signalRService.leaveGroup(groupId);
+      }
+    } catch (err) {
+      console.error('Cleanup error:', err);
+    }
+  };
+
+  const loadDebate = async () => {
+    const debates = await api.debates.getActive(groupId);
+    
+    if (debates.length > 0) {
+      setDebate(debates[0]);
+      await loadArguments(debates[0].id);
+      
+      const endDate = new Date(debates[0].endDate);
+      if (endDate < new Date()) {
+        setPhase('results');
+        loadResult(debates[0].id);
+      }
+    }
+  };
+
+  const loadArguments = async (debateId) => {
+    try {
+      const args = await api.debates.getArguments(debateId);
+      setDebateArguments(args);
     } catch (err) {
       console.error('Failed to load arguments:', err);
+    }
+  };
+
+  const loadMessages = async () => {
+    try {
+      const msgs = await api.messages.getByGroup(groupId);
+      setMessages(msgs);
+    } catch (err) {
+      console.error('Failed to load messages:', err);
     }
   };
 
@@ -108,6 +212,12 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     try {
       setVote(isPro);
       await api.debates.vote(debate.id, isPro);
+      
+      // Notify via SignalR
+      if (signalRService.isConnected()) {
+        await signalRService.notifyNewVote(groupId, debate.id, isPro);
+      }
+      
       setTimeout(() => setPhase('debating'), 1000);
     } catch (err) {
       alert('Failed to vote: ' + err.message);
@@ -119,12 +229,40 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     if (!newMessage.trim() || !debate) return;
 
     try {
-      await api.arguments.create(debate.id, newMessage, vote);
+      // Stop typing indicator
+      if (signalRService.isConnected()) {
+        await signalRService.notifyTyping(groupId, false);
+      }
+
+      // Send via SignalR for instant delivery
+      if (signalRService.isConnected()) {
+        await signalRService.sendMessage(groupId, newMessage);
+      }
+
+      // Also save to database
+      await api.messages.create(groupId, newMessage);
+      
       setNewMessage('');
-      loadArguments(); // Refresh arguments
     } catch (err) {
       alert('Failed to send message: ' + err.message);
     }
+  };
+
+  const handleTyping = () => {
+    if (!signalRService.isConnected()) return;
+
+    // Clear existing timeout
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+    }
+
+    // Send typing indicator
+    signalRService.notifyTyping(groupId, true);
+
+    // Set timeout to stop typing indicator
+    typingTimeoutRef.current = setTimeout(() => {
+      signalRService.notifyTyping(groupId, false);
+    }, 2000);
   };
 
   const handleEndDebate = () => {
@@ -185,6 +323,20 @@ export default function DebateRoomScreen({ groupId, onBack }) {
                 </span>
                 <Clock className="w-4 h-4" />
                 <span>{formatTimeRemaining(debate.endDate)}</span>
+                {isConnected ? (
+                  <div className="flex items-center space-x-1 text-green-400">
+                    <Wifi className="w-4 h-4" />
+                    <span>Live</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center space-x-1 text-red-400">
+                    <WifiOff className="w-4 h-4" />
+                    <span>Offline</span>
+                  </div>
+                )}
+                {onlineUsers.size > 0 && (
+                  <span className="text-gray-400">{onlineUsers.size} online</span>
+                )}
               </div>
             </div>
           </div>
@@ -241,52 +393,85 @@ export default function DebateRoomScreen({ groupId, onBack }) {
         <div className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-4">
           <div className="bg-gray-800 rounded-lg shadow-lg flex-1 flex flex-col overflow-hidden border border-gray-700">
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {arguments.length === 0 ? (
+              {messages.length === 0 && debateArguments.length === 0 ? (
                 <div className="text-center py-12">
-                  <p className="text-gray-400">No arguments yet. Be the first to share your thoughts!</p>
+                  <p className="text-gray-400">No messages yet. Be the first to share your thoughts!</p>
                 </div>
               ) : (
-                arguments.map((arg) => (
-                  <div
-                    key={arg.id}
-                    className={`flex ${arg.username === user.username ? 'justify-end' : 'justify-start'}`}
-                  >
-                    <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
-                      arg.username === user.username
-                        ? 'bg-purple-600 text-white'
-                        : arg.isPro
-                        ? 'bg-green-900 text-gray-200'
-                        : 'bg-red-900 text-gray-200'
-                    }`}>
-                      <div className="flex items-center space-x-2 mb-1">
-                        <span className="font-semibold text-sm">{arg.username || 'Anonymous'}</span>
-                        <span className={`text-xs px-2 py-0.5 rounded ${
-                          arg.isPro ? 'bg-green-700 text-green-200' : 'bg-red-700 text-red-200'
-                        }`}>
-                          {arg.isPro ? 'PRO' : 'CON'}
-                        </span>
-                        {arg.isAI && (
-                          <span className="text-xs px-2 py-0.5 rounded bg-blue-700 text-blue-200">
-                            AI
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm">{arg.content}</p>
+                <>
+                  {messages.map((msg) => msg.isSystem ? (
+                    <div key={msg.id} className="text-center">
+                      <span className="text-xs text-gray-500 italic">{msg.content}</span>
                     </div>
-                  </div>
-                ))
+                  ) : (
+                    <div
+                      key={msg.id}
+                      className={`flex ${msg.username === user.username ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+                        msg.username === user.username
+                          ? 'bg-purple-600 text-white'
+                          : 'bg-gray-700 text-gray-200'
+                      }`}>
+                        <div className="flex items-center space-x-2 mb-1">
+                          <span className="font-semibold text-sm">{msg.username || 'Anonymous'}</span>
+                        </div>
+                        <p className="text-sm">{msg.content}</p>
+                      </div>
+                    </div>
+                  ))}
+                  
+                  {debateArguments.map((arg) => (
+                    <div
+                      key={arg.id}
+                      className={`flex ${arg.username === user.username ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
+                        arg.username === user.username
+                          ? 'bg-purple-600 text-white'
+                          : arg.isPro
+                          ? 'bg-green-900 text-gray-200'
+                          : 'bg-red-900 text-gray-200'
+                      }`}>
+                        <div className="flex items-center space-x-2 mb-1">
+                          <span className="font-semibold text-sm">{arg.username || 'Anonymous'}</span>
+                          <span className={`text-xs px-2 py-0.5 rounded ${
+                            arg.isPro ? 'bg-green-700 text-green-200' : 'bg-red-700 text-red-200'
+                          }`}>
+                            {arg.isPro ? 'PRO' : 'CON'}
+                          </span>
+                          {arg.isAI && (
+                            <span className="text-xs px-2 py-0.5 rounded bg-blue-700 text-blue-200">
+                              AI
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm">{arg.content}</p>
+                      </div>
+                    </div>
+                  ))}
+                </>
               )}
               <div ref={messagesEndRef} />
             </div>
+
+            {typingUsers.size > 0 && (
+              <div className="px-4 py-2 text-xs text-gray-400 italic">
+                {Array.from(typingUsers).join(', ')} {typingUsers.size === 1 ? 'is' : 'are'} typing...
+              </div>
+            )}
 
             <div className="border-t border-gray-700 p-4">
               <div className="flex space-x-2">
                 <input
                   type="text"
                   value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
+                  onChange={(e) => {
+                    setNewMessage(e.target.value);
+                    handleTyping();
+                  }}
                   onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                  placeholder="Share your argument..."
+                  placeholder="Share your thoughts..."
                   className="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-white"
                 />
                 <button

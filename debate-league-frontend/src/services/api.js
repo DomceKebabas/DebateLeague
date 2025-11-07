@@ -191,5 +191,44 @@ export const api = {
       }
       return true;
     }
+  },
+
+  messages: {
+    getByGroup: async (groupId, skip = 0, take = 50) => {
+      const response = await fetch(`${API_BASE}/Message/group/${groupId}?skip=${skip}&take=${take}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    getById: async (id) => {
+      const response = await fetch(`${API_BASE}/Message/${id}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    create: async (groupId, content) => {
+      const response = await fetch(`${API_BASE}/Message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ groupId, content })
+      });
+      return handleResponse(response);
+    },
+    
+    delete: async (id) => {
+      const response = await fetch(`${API_BASE}/Message/${id}`, {
+        method: 'DELETE',
+        headers: getAuthHeader()
+      });
+      if (!response.ok) {
+        throw new Error('Failed to delete message');
+      }
+      return true;
+    }
   }
 };
