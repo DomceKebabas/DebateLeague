@@ -3,7 +3,6 @@ using DebateApp.Interfaces;
 using DebateLeague.Application.Data;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Application.Services;
-using DebateLeague.Application.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -75,6 +74,7 @@ builder.Services.AddScoped<IDebateService, DebateService>();
 builder.Services.AddScoped<IGroupService, GroupService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IArgumentService, ArgumentService>();
 
 var app = builder.Build();
 
@@ -86,6 +86,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
