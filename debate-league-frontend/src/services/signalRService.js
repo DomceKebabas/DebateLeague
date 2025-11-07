@@ -38,43 +38,55 @@ class SignalRService {
       .configureLogging(signalR.LogLevel.Information)
       .build();
 
-    // Set up event handlers
+    // Set up event handlers - match backend hub method names exactly
     this.connection.on('ReceiveMessage', (message) => {
+      console.log('ReceiveMessage:', message);
       this.listeners.onMessage.forEach(callback => callback(message));
     });
 
     this.connection.on('UserJoinedGroup', (username, groupId) => {
+      console.log('UserJoinedGroup:', username, groupId);
       this.listeners.onUserJoined.forEach(callback => callback(username, groupId));
     });
 
     this.connection.on('UserLeftGroup', (username, groupId) => {
+      console.log('UserLeftGroup:', username, groupId);
       this.listeners.onUserLeft.forEach(callback => callback(username, groupId));
     });
 
     this.connection.on('NewArgument', (debateId, argument) => {
+      console.log('NewArgument:', debateId, argument);
       this.listeners.onNewArgument.forEach(callback => callback(debateId, argument));
     });
 
     this.connection.on('NewVote', (debateId, username, isPro) => {
+      console.log('NewVote:', debateId, username, isPro);
       this.listeners.onNewVote.forEach(callback => callback(debateId, username, isPro));
     });
 
     this.connection.on('UserTyping', (username, isTyping) => {
+      console.log('UserTyping:', username, isTyping);
       this.listeners.onTyping.forEach(callback => callback(username, isTyping));
     });
 
     this.connection.on('DebateResults', (debateId, results) => {
+      console.log('DebateResults:', debateId, results);
       this.listeners.onDebateResults.forEach(callback => callback(debateId, results));
     });
 
+    // Handle connection lifecycle
     this.connection.onreconnecting(() => {
       console.log('SignalR reconnecting...');
     });
 
-    this.connection.onreconnected(() => {
+    this.connection.onreconnected(async () => {
       console.log('SignalR reconnected');
       if (this.currentGroupId) {
-        this.joinGroup(this.currentGroupId);
+        try {
+          await this.joinGroup(this.currentGroupId);
+        } catch (err) {
+          console.error('Failed to rejoin group:', err);
+        }
       }
     });
 
@@ -84,7 +96,7 @@ class SignalRService {
 
     try {
       await this.connection.start();
-      console.log('SignalR Connected');
+      console.log('SignalR Connected, state:', this.connection.state);
     } catch (err) {
       console.error('SignalR Connection Error:', err);
       throw err;
@@ -94,7 +106,11 @@ class SignalRService {
   async disconnect() {
     if (this.connection) {
       if (this.currentGroupId) {
-        await this.leaveGroup(this.currentGroupId);
+        try {
+          await this.leaveGroup(this.currentGroupId);
+        } catch (err) {
+          console.error('Error leaving group:', err);
+        }
       }
       await this.connection.stop();
       this.connection = null;
@@ -103,8 +119,12 @@ class SignalRService {
   }
 
   async joinGroup(groupId) {
-    if (!this.connection || this.connection.state !== signalR.HubConnectionState.Connected) {
-      throw new Error('Not connected to SignalR hub');
+    if (!this.connection) {
+      throw new Error('Connection not initialized');
+    }
+    
+    if (this.connection.state !== signalR.HubConnectionState.Connected) {
+      throw new Error(`Not connected to SignalR hub. State: ${this.connection.state}`);
     }
     
     // Leave previous group if exists
@@ -112,6 +132,7 @@ class SignalRService {
       await this.leaveGroup(this.currentGroupId);
     }
     
+    console.log('Joining group:', groupId);
     await this.connection.invoke('JoinGroup', groupId);
     this.currentGroupId = groupId;
   }
@@ -121,6 +142,7 @@ class SignalRService {
       return;
     }
     
+    console.log('Leaving group:', groupId);
     await this.connection.invoke('LeaveGroup', groupId);
     if (this.currentGroupId === groupId) {
       this.currentGroupId = null;
@@ -140,7 +162,11 @@ class SignalRService {
       return;
     }
     
-    await this.connection.invoke('NotifyTyping', groupId, isTyping);
+    try {
+      await this.connection.invoke('NotifyTyping', groupId, isTyping);
+    } catch (err) {
+      console.error('NotifyTyping error:', err);
+    }
   }
 
   async notifyNewArgument(groupId, debateId, argument) {
@@ -148,7 +174,11 @@ class SignalRService {
       return;
     }
     
-    await this.connection.invoke('NotifyNewArgument', groupId, debateId, argument);
+    try {
+      await this.connection.invoke('NotifyNewArgument', groupId, debateId, argument);
+    } catch (err) {
+      console.error('NotifyNewArgument error:', err);
+    }
   }
 
   async notifyNewVote(groupId, debateId, isPro) {
@@ -156,7 +186,11 @@ class SignalRService {
       return;
     }
     
-    await this.connection.invoke('NotifyNewVote', groupId, debateId, isPro);
+    try {
+      await this.connection.invoke('NotifyNewVote', groupId, debateId, isPro);
+    } catch (err) {
+      console.error('NotifyNewVote error:', err);
+    }
   }
 
   // Event listener registration
