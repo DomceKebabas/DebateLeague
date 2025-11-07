@@ -34,23 +34,32 @@ public class GroupService : IGroupService
         }).ToList();
     }
 
-    public Task<GroupReadDto?> GetGroupByIdAsync(int id)
+    public async Task<GroupReadDto?> GetGroupByIdAsync(int id)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups
+            .Include(g => g.Owner)
+            .Include(g => g.GroupMembers)
+            .FirstOrDefaultAsync(g => g.Id == id);
+
+        if (group == null)
+            return null;
+
+        return new GroupReadDto
+        {
+            Id = group.Id,
+            Name = group.Name,
+            OwnerId = group.OwnerId,
+            OwnerName = group.Owner.Username,
+            MemberCount = group.GroupMembers.Count,
+            CreatedAt = group.CreatedAt
+        };
     }
 
-    public Task<List<GroupReadDto>> GetGroupsByIdAsync(int id)
-    {
-        throw new NotImplementedException();
-    }
-
-    public async Task<GroupReadDto>? CreateGroupAsync(GroupCreateDto dto)
+    public async Task<GroupReadDto?> CreateGroupAsync(GroupCreateDto dto)
     {
         var owner = await _context.Users.FindAsync(dto.OwnerId);
         if (owner == null)
-        {
             return null;
-        }
 
         var group = new Group
         {
@@ -61,6 +70,7 @@ public class GroupService : IGroupService
         _context.Add(group);
         await _context.SaveChangesAsync();
         
+        // Automatically add owner as member
         var membership = new GroupMember
         {
             GroupId = group.Id,
@@ -81,33 +91,129 @@ public class GroupService : IGroupService
         };
     }
 
-    public Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto)
+    public async Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups
+            .Include(g => g.Owner)
+            .Include(g => g.GroupMembers)
+            .FirstOrDefaultAsync(g => g.Id == id);
+
+        if (group == null)
+            return null;
+
+        if (!string.IsNullOrEmpty(dto.Name))
+            group.Name = dto.Name;
+
+        await _context.SaveChangesAsync();
+
+        return new GroupReadDto
+        {
+            Id = group.Id,
+            Name = group.Name,
+            OwnerId = group.OwnerId,
+            OwnerName = group.Owner.Username,
+            MemberCount = group.GroupMembers.Count,
+            CreatedAt = group.CreatedAt
+        };
     }
 
-    public Task<bool> DeleteGroupAsync(int id)
+    public async Task<bool> DeleteGroupAsync(int id)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups.FindAsync(id);
+        
+        if (group == null)
+            return false;
+
+        _context.Groups.Remove(group);
+        await _context.SaveChangesAsync();
+        return true;
     }
 
-    public Task<bool> JoinGroupAsync(int groupId, string userId)
+    public async Task<bool> JoinGroupAsync(int groupId, string userId)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups.FindAsync(groupId);
+        if (group == null)
+            return false;
+
+        var existingMembership = await _context.GroupMembers
+            .FirstOrDefaultAsync(gm => gm.GroupId == groupId && gm.UserId == userId);
+
+        if (existingMembership != null)
+            return false; // Already a member
+
+        var membership = new GroupMember
+        {
+            GroupId = groupId,
+            UserId = userId,
+            JoinedAt = DateTime.UtcNow
+        };
+
+        _context.GroupMembers.Add(membership);
+        await _context.SaveChangesAsync();
+        return true;
     }
 
-    public Task<bool> LeaveGroupAsync(int groupId, string userId)
+    public async Task<bool> LeaveGroupAsync(int groupId, string userId)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups.FindAsync(groupId);
+        if (group == null)
+            return false;
+
+        // Owner cannot leave their own group
+        if (group.OwnerId == userId)
+            return false;
+
+        var membership = await _context.GroupMembers
+            .FirstOrDefaultAsync(gm => gm.GroupId == groupId && gm.UserId == userId);
+
+        if (membership == null)
+            return false;
+
+        _context.GroupMembers.Remove(membership);
+        await _context.SaveChangesAsync();
+        return true;
     }
 
-    public Task<List<GroupMemberReadDto>> GetGroupMembersAsync(int groupId)
+    public async Task<List<GroupMemberReadDto>> GetGroupMembersAsync(int groupId)
     {
-        throw new NotImplementedException();
+        var members = await _context.GroupMembers
+            .Include(gm => gm.User)
+            .Include(gm => gm.Group)
+            .Where(gm => gm.GroupId == groupId)
+            .ToListAsync();
+
+        return members.Select(gm => new GroupMemberReadDto
+        {
+            GroupId = gm.GroupId,
+            GroupName = gm.Group.Name,
+            UserId = gm.UserId,
+            Username = gm.User.Username,
+            JoinedAt = gm.JoinedAt
+        }).ToList();
     }
 
-    public Task<bool> RemoveMemberAsync(int groupId, string userId, string requesterId)
+    public async Task<bool> RemoveMemberAsync(int groupId, string userId, string requesterId)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups.FindAsync(groupId);
+        if (group == null)
+            return false;
+
+        // Only owner can remove members
+        if (group.OwnerId != requesterId)
+            return false;
+
+        // Owner cannot remove themselves
+        if (userId == group.OwnerId)
+            return false;
+
+        var membership = await _context.GroupMembers
+            .FirstOrDefaultAsync(gm => gm.GroupId == groupId && gm.UserId == userId);
+
+        if (membership == null)
+            return false;
+
+        _context.GroupMembers.Remove(membership);
+        await _context.SaveChangesAsync();
+        return true;
     }
 }

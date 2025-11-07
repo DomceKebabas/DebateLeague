@@ -1,51 +1,209 @@
-﻿using DebateLeague.Application.DTOs.AIResult;
+﻿using DebateLeague.Application.Data;
+using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
 
 public class DebateService : IDebateService
 {
-    public Task<List<DebateRound>> GetActiveDebatesAsync()
+    private readonly DebateDbContext _context;
+
+    public DebateService(DebateDbContext context)
     {
-        // Placeholder - will implement with repository later
-        return Task.FromResult(new List<DebateRound>());
+        _context = context;
     }
 
-    public Task<DebateRoundReadDto?> GetDebateByIdAsync(int id)
+    public async Task<List<DebateRoundReadDto>> GetActiveDebatesAsync(int? groupId = null)
     {
-        throw new NotImplementedException();
+        var query = _context.DebateRounds
+            .Include(d => d.Group)
+            .Where(d => d.Status == DebateStatus.Active);
+
+        if (groupId.HasValue)
+        {
+            query = query.Where(d => d.GroupId == groupId.Value);
+        }
+
+        var debates = await query.ToListAsync();
+
+        return debates.Select(d => new DebateRoundReadDto
+        {
+            Id = d.Id,
+            Topic = d.Topic,
+            StartDate = d.StartDate,
+            EndDate = d.EndDate,
+            Status = d.Status,
+            GroupName = d.Group.Name,
+            GroupId = d.GroupId
+        }).ToList();
     }
 
-    public Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto)
+    public async Task<DebateRoundReadDto?> GetDebateByIdAsync(int id)
     {
-        throw new NotImplementedException();
+        var debate = await _context.DebateRounds
+            .Include(d => d.Group)
+            .FirstOrDefaultAsync(d => d.Id == id);
+
+        if (debate == null)
+            return null;
+
+        return new DebateRoundReadDto
+        {
+            Id = debate.Id,
+            Topic = debate.Topic,
+            StartDate = debate.StartDate,
+            EndDate = debate.EndDate,
+            Status = debate.Status,
+            GroupName = debate.Group.Name,
+            GroupId = debate.GroupId
+        };
     }
 
-    public Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto)
+    public async Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto)
     {
-        throw new NotImplementedException();
+        var group = await _context.Groups.FindAsync(int.Parse(dto.GroupId));
+        if (group == null)
+            return null;
+
+        var debate = new DebateRound
+        {
+            Topic = dto.Topic,
+            StartDate = dto.StartDate,
+            EndDate = dto.EndDate,
+            Status = DebateStatus.Upcoming,
+            GroupId = int.Parse(dto.GroupId),
+            Result = string.Empty
+        };
+
+        _context.DebateRounds.Add(debate);
+        await _context.SaveChangesAsync();
+
+        return new DebateRoundReadDto
+        {
+            Id = debate.Id,
+            Topic = debate.Topic,
+            StartDate = debate.StartDate,
+            EndDate = debate.EndDate,
+            Status = debate.Status,
+            GroupName = group.Name,
+            GroupId = debate.GroupId
+        };
     }
 
-    public Task<bool> DeleteDebateAsync(int id)
+    public async Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto)
     {
-        throw new NotImplementedException();
+        var debate = await _context.DebateRounds
+            .Include(d => d.Group)
+            .FirstOrDefaultAsync(d => d.Id == id);
+
+        if (debate == null)
+            return null;
+
+        if (!string.IsNullOrEmpty(dto.Topic))
+            debate.Topic = dto.Topic;
+
+        debate.StartDate = dto.StartDate;
+        debate.EndDate = dto.EndDate;
+        debate.Status = dto.Status;
+
+        await _context.SaveChangesAsync();
+
+        return new DebateRoundReadDto
+        {
+            Id = debate.Id,
+            Topic = debate.Topic,
+            StartDate = debate.StartDate,
+            EndDate = debate.EndDate,
+            Status = debate.Status,
+            GroupName = debate.Group.Name,
+            GroupId = debate.GroupId
+        };
     }
 
-    public Task<bool> CloseDebateAsync(int id)
+    public async Task<bool> DeleteDebateAsync(int id)
     {
-        throw new NotImplementedException();
+        var debate = await _context.DebateRounds.FindAsync(id);
+        
+        if (debate == null)
+            return false;
+
+        _context.DebateRounds.Remove(debate);
+        await _context.SaveChangesAsync();
+        return true;
     }
 
-    public Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId)
+    public async Task<bool> VoteOnDebateAsync(int debateId, string userId, bool isPro)
     {
-        throw new NotImplementedException();
+        var debate = await _context.DebateRounds.FindAsync(debateId);
+        
+        if (debate == null || debate.Status != DebateStatus.Active)
+            return false;
+
+        // Check if user already voted (has an argument in this debate)
+        var existingVote = await _context.Arguments
+            .FirstOrDefaultAsync(a => a.DebateRoundId == debateId && a.UserId == userId);
+
+        if (existingVote != null)
+            return false; // Already voted
+
+        // Create a vote as an argument with empty content
+        var voteArgument = new Argument
+        {
+            DebateRoundId = debateId,
+            UserId = userId,
+            Content = $"Voted {(isPro ? "Pro" : "Con")}",
+            IsPro = isPro,
+            IsAI = false,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.Arguments.Add(voteArgument);
+        await _context.SaveChangesAsync();
+        return true;
     }
 
-    public Task<AIResultReadDto?> GetDebateResultAsync(int debateId)
+    public async Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId)
     {
-        throw new NotImplementedException();
+        var arguments = await _context.Arguments
+            .Include(a => a.User)
+            .Where(a => a.DebateRoundId == debateId)
+            .OrderBy(a => a.CreatedAt)
+            .ToListAsync();
+
+        return arguments.Select(a => new ArgumentReadDto
+        {
+            Id = a.Id,
+            DebateRoundId = a.DebateRoundId,
+            Content = a.Content,
+            IsPro = a.IsPro,
+            IsAI = a.IsAI,
+            CreatedAt = a.CreatedAt,
+            UserId = a.UserId,
+            Username = a.User?.Username
+        }).ToList();
+    }
+
+    public async Task<AIResultReadDto?> GetDebateResultAsync(int debateId)
+    {
+        var result = await _context.AIResults
+            .FirstOrDefaultAsync(r => r.DebateRoundId == debateId);
+
+        if (result == null)
+            return null;
+
+        return new AIResultReadDto
+        {
+            Id = result.Id,
+            DebateRoundId = result.DebateRoundId,
+            Summary = result.Summary,
+            ProScore = result.ProScore,
+            ConScore = result.ConScore,
+            CreatedAt = result.CreatedAt
+        };
     }
 }
