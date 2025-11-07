@@ -15,8 +15,10 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (token) {
-      api.auth.getCurrentUser(token)
-        .then(setUser)
+      api.auth.getCurrentUser()
+        .then(userData => {
+          setUser(userData);
+        })
         .catch(() => {
           if (typeof window !== 'undefined') {
             localStorage.removeItem('token');
@@ -30,20 +32,20 @@ export const AuthProvider = ({ children }) => {
   }, [token]);
 
   const login = async (email, password) => {
-    const { user, token } = await api.auth.login(email, password);
-    setUser(user);
-    setToken(token);
+    const response = await api.auth.login(email, password);
+    setUser(response.user);
+    setToken(response.token);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('token', token);
+      localStorage.setItem('token', response.token);
     }
   };
 
   const register = async (username, email, password) => {
-    const { user, token } = await api.auth.register(username, email, password);
-    setUser(user);
-    setToken(token);
+    const response = await api.auth.register(username, email, password);
+    setUser(response.user);
+    setToken(response.token);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('token', token);
+      localStorage.setItem('token', response.token);
     }
   };
 

@@ -1,24 +1,76 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, User, Users, LogOut } from 'lucide-react';
+import { MessageCircle, User, Users, LogOut, Star, Clock, CheckCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 
+const formatTimeRemaining = (endDate) => {
+  const now = new Date();
+  const end = new Date(endDate);
+  const ms = end - now;
+  
+  if (ms <= 0) return 'Ended';
+  
+  const hours = Math.floor(ms / 3600000);
+  const minutes = Math.floor((ms % 3600000) / 60000);
+  
+  if (hours > 0) {
+    return `${hours}h ${minutes}m remaining`;
+  }
+  return `${minutes}m remaining`;
+};
+
 export default function GroupsScreen({ onNavigate, onSelectGroup }) {
   const [groups, setGroups] = useState([]);
+  const [groupDebates, setGroupDebates] = useState({});
   const [showCreate, setShowCreate] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const { user, logout } = useAuth();
 
   useEffect(() => {
-    api.groups.getAll().then(setGroups);
+    loadGroups();
   }, []);
+
+  const loadGroups = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const groupsData = await api.groups.getAll();
+      setGroups(groupsData);
+      
+      // Load active debates for each group
+      const debates = {};
+      for (const group of groupsData) {
+        try {
+          const activeDebates = await api.debates.getActive(group.id);
+          if (activeDebates.length > 0) {
+            debates[group.id] = activeDebates[0];
+          }
+        } catch (err) {
+          console.error(`Failed to load debates for group ${group.id}:`, err);
+        }
+      }
+      setGroupDebates(debates);
+    } catch (err) {
+      setError(err.message || 'Failed to load groups');
+      console.error('Failed to load groups:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleCreateGroup = async () => {
     if (!newGroupName.trim()) return;
-    const group = await api.groups.create(newGroupName, user.id);
-    setGroups([...groups, group]);
-    setNewGroupName('');
-    setShowCreate(false);
+    
+    try {
+      const group = await api.groups.create(newGroupName, user.id);
+      setGroups([...groups, group]);
+      setNewGroupName('');
+      setShowCreate(false);
+    } catch (err) {
+      alert('Failed to create group: ' + err.message);
+    }
   };
 
   const handleJoinGroup = (groupId) => {
@@ -26,23 +78,39 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
     onNavigate('debate');
   };
 
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500 mx-auto"></div>
+          <p className="mt-4 text-gray-400">Loading groups...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-900">
       {/* Header */}
-      <div className="bg-white shadow">
+      <div className="bg-gray-800 shadow-lg border-b border-purple-900">
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div className="flex items-center space-x-3">
-            <MessageCircle className="w-8 h-8 text-purple-600" />
-            <h1 className="text-2xl font-bold text-gray-800">Debate League</h1>
+            <MessageCircle className="w-8 h-8 text-purple-500" />
+            <h1 className="text-2xl font-bold text-white">Debate League</h1>
           </div>
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-6">
+            <div className="flex items-center space-x-2 bg-gray-700 px-4 py-2 rounded-lg">
+              <Star className="w-5 h-5 text-yellow-500" />
+              <span className="text-white font-semibold">{user?.totalScore || 0}</span>
+              <span className="text-gray-400 text-sm">points</span>
+            </div>
             <div className="flex items-center space-x-2">
-              <User className="w-5 h-5 text-gray-600" />
-              <span className="text-gray-700">{user?.username}</span>
+              <User className="w-5 h-5 text-purple-400" />
+              <span className="text-gray-300">{user?.username}</span>
             </div>
             <button
               onClick={logout}
-              className="flex items-center space-x-2 text-red-600 hover:text-red-700"
+              className="flex items-center space-x-2 text-red-400 hover:text-red-300"
             >
               <LogOut className="w-5 h-5" />
               <span>Logout</span>
@@ -53,8 +121,14 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
 
       {/* Content */}
       <div className="max-w-7xl mx-auto px-4 py-8">
+        {error && (
+          <div className="bg-red-900 border border-red-700 text-red-200 px-4 py-3 rounded-lg mb-6">
+            {error}
+          </div>
+        )}
+
         <div className="flex justify-between items-center mb-6">
-          <h2 className="text-2xl font-bold text-gray-800">Debate Groups</h2>
+          <h2 className="text-2xl font-bold text-white">Your Groups</h2>
           <button
             onClick={() => setShowCreate(true)}
             className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition"
@@ -65,16 +139,16 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
 
         {/* Create Group Modal */}
         {showCreate && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md">
-              <h3 className="text-xl font-bold mb-4">Create New Group</h3>
+          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center p-4 z-50">
+            <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md border border-purple-700">
+              <h3 className="text-xl font-bold mb-4 text-white">Create New Group</h3>
               <input
                 type="text"
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 onKeyPress={(e) => e.key === 'Enter' && handleCreateGroup()}
                 placeholder="Group name"
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg mb-4"
+                className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg mb-4 text-white"
               />
               <div className="flex space-x-2">
                 <button
@@ -85,7 +159,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
                 </button>
                 <button
                   onClick={() => setShowCreate(false)}
-                  className="flex-1 bg-gray-200 text-gray-700 py-2 rounded-lg hover:bg-gray-300"
+                  className="flex-1 bg-gray-700 text-gray-300 py-2 rounded-lg hover:bg-gray-600"
                 >
                   Cancel
                 </button>
@@ -95,31 +169,57 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
         )}
 
         {/* Groups Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {groups.map((group) => (
-            <div key={group.id} className="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center space-x-3">
-                  <Users className="w-10 h-10 text-purple-600" />
-                  <div>
-                    <h3 className="font-bold text-lg text-gray-800">{group.name}</h3>
-                    <p className="text-sm text-gray-600">by {group.ownerName}</p>
-                  </div>
-                </div>
-              </div>
+        {groups.length === 0 ? (
+          <div className="text-center py-12">
+            <Users className="w-16 h-16 text-gray-600 mx-auto mb-4" />
+            <p className="text-gray-400">No groups yet. Create one to get started!</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {groups.map((group) => {
+              const debate = groupDebates[group.id];
+              const hasActiveDebate = debate && debate.status === 'Active';
               
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-gray-600">{group.memberCount} members</span>
-                <button
-                  onClick={() => handleJoinGroup(group.id)}
-                  className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition text-sm"
-                >
-                  Join Debate
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+              return (
+                <div key={group.id} className="bg-gray-800 rounded-lg shadow-lg p-6 hover:shadow-xl transition border border-gray-700">
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-center space-x-3">
+                      <Users className="w-10 h-10 text-purple-500" />
+                      <div>
+                        <h3 className="font-bold text-lg text-white">{group.name}</h3>
+                        <p className="text-sm text-gray-400">{group.memberCount} members</p>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  {hasActiveDebate ? (
+                    <div className="bg-gray-700 rounded-lg p-4 mb-4">
+                      <div className="flex items-center space-x-2 mb-2">
+                        <Clock className="w-4 h-4 text-purple-400" />
+                        <span className="text-xs text-purple-400">
+                          {formatTimeRemaining(debate.endDate)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-300 font-medium mb-2">Active Debate:</p>
+                      <p className="text-white text-sm">{debate.topic}</p>
+                    </div>
+                  ) : (
+                    <div className="bg-gray-700 rounded-lg p-4 mb-4">
+                      <p className="text-sm text-gray-400">No active debate</p>
+                    </div>
+                  )}
+                  
+                  <button
+                    onClick={() => handleJoinGroup(group.id)}
+                    className="w-full py-2 rounded-lg transition text-sm font-medium bg-purple-600 text-white hover:bg-purple-700"
+                  >
+                    View Group
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
