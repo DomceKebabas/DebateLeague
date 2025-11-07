@@ -1,0 +1,84 @@
+﻿using System.Security.Claims;
+using DebateLeague.Application.DTOs.Message;
+using DebateLeague.Application.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using DebateLeague.API.Hubs;
+
+namespace DebateLeague.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class MessageController : ControllerBase
+{
+    private readonly IMessageService _messageService;
+    private readonly IHubContext<DebateHub> _hubContext;
+
+    public MessageController(IMessageService messageService, IHubContext<DebateHub> hubContext)
+    {
+        _messageService = messageService;
+        _hubContext = hubContext;
+    }
+
+    [HttpGet("group/{groupId}")]
+    [Authorize]
+    public async Task<IActionResult> GetGroupMessages(int groupId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
+    {
+        var messages = await _messageService.GetGroupMessagesAsync(groupId, skip, take);
+        return Ok(messages);
+    }
+
+    [HttpGet("{id}")]
+    [Authorize]
+    public async Task<IActionResult> GetMessageById(int id)
+    {
+        var message = await _messageService.GetMessageByIdAsync(id);
+        
+        if (message == null)
+            return NotFound(new { message = "Message not found" });
+
+        return Ok(message);
+    }
+
+    [HttpPost]
+    [Authorize]
+    public async Task<IActionResult> CreateMessage([FromBody] MessageCreateDto dto)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized(new { message = "Invalid token" });
+
+        dto.UserId = userId;
+
+        var message = await _messageService.CreateMessageAsync(dto);
+        
+        if (message == null)
+            return BadRequest(new { message = "Failed to create message. Group may not exist" });
+
+        // Broadcast message to SignalR group
+        await _hubContext.Clients.Group(dto.GroupId.ToString())
+            .SendAsync("ReceiveMessage", message);
+
+        return CreatedAtAction(nameof(GetMessageById), new { id = message.Id }, message);
+    }
+
+    [HttpDelete("{id}")]
+    [Authorize]
+    public async Task<IActionResult> DeleteMessage(int id)
+    {
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized(new { message = "Invalid token" });
+
+        var result = await _messageService.DeleteMessageAsync(id, userId);
+        
+        if (!result)
+            return NotFound(new { message = "Message not found or you don't have permission" });
+
+        return NoContent();
+    }
+}

@@ -1,0 +1,107 @@
+﻿using DebateLeague.Application.Data;
+using DebateLeague.Application.DTOs.Message;
+using DebateLeague.Application.Services;
+using DebateLeague.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+public class MessageService : IMessageService
+{
+    private readonly DebateDbContext _context;
+
+    public MessageService(DebateDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<MessageReadDto?> CreateMessageAsync(MessageCreateDto dto)
+    {
+        var group = await _context.Groups.FindAsync(dto.GroupId);
+        if (group == null)
+            return null;
+
+        var user = await _context.Users.FindAsync(dto.UserId);
+        if (user == null)
+            return null;
+
+        var message = new Message
+        {
+            GroupId = dto.GroupId,
+            UserId = dto.UserId,
+            Content = dto.Content,
+            SentAt = DateTime.UtcNow
+        };
+
+        _context.Messages.Add(message);
+        await _context.SaveChangesAsync();
+
+        return new MessageReadDto
+        {
+            Id = message.Id,
+            GroupId = message.GroupId,
+            GroupName = group.Name,
+            UserId = message.UserId,
+            Username = user.Username,
+            Content = message.Content,
+            SentAt = message.SentAt
+        };
+    }
+
+    public async Task<List<MessageReadDto>> GetGroupMessagesAsync(int groupId, int skip = 0, int take = 50)
+    {
+        var messages = await _context.Messages
+            .Include(m => m.User)
+            .Include(m => m.Group)
+            .Where(m => m.GroupId == groupId)
+            .OrderByDescending(m => m.SentAt)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        return messages
+            .OrderBy(m => m.SentAt)
+            .Select(m => new MessageReadDto
+            {
+                Id = m.Id,
+                GroupId = m.GroupId,
+                GroupName = m.Group.Name,
+                UserId = m.UserId,
+                Username = m.User.Username,
+                Content = m.Content,
+                SentAt = m.SentAt
+            }).ToList();
+    }
+
+    public async Task<MessageReadDto?> GetMessageByIdAsync(int id)
+    {
+        var message = await _context.Messages
+            .Include(m => m.User)
+            .Include(m => m.Group)
+            .FirstOrDefaultAsync(m => m.Id == id);
+
+        if (message == null)
+            return null;
+
+        return new MessageReadDto
+        {
+            Id = message.Id,
+            GroupId = message.GroupId,
+            GroupName = message.Group.Name,
+            UserId = message.UserId,
+            Username = message.User.Username,
+            Content = message.Content,
+            SentAt = message.SentAt
+        };
+    }
+
+    public async Task<bool> DeleteMessageAsync(int id, string userId)
+    {
+        var message = await _context.Messages.FindAsync(id);
+
+        if (message == null || message.UserId != userId)
+            return false;
+
+        _context.Messages.Remove(message);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+}
