@@ -70,18 +70,50 @@ public class DebateService : IDebateService
         if (group == null)
             return null;
 
+        // Ensure dates are in UTC
+        var now = DateTime.UtcNow;
+        var startDate = dto.StartDate.Kind == DateTimeKind.Utc 
+            ? dto.StartDate 
+            : dto.StartDate.ToUniversalTime();
+        var endDate = dto.EndDate.Kind == DateTimeKind.Utc 
+            ? dto.EndDate 
+            : dto.EndDate.ToUniversalTime();
+        
+        // Log for debugging
+        Console.WriteLine($"Creating debate - Now: {now}, Start: {startDate}, End: {endDate}");
+        
+        // Determine status based on dates
+        DebateStatus status;
+        if (startDate <= now && endDate > now)
+        {
+            status = DebateStatus.Active;
+            Console.WriteLine("Status set to Active");
+        }
+        else if (startDate > now)
+        {
+            status = DebateStatus.Upcoming;
+            Console.WriteLine("Status set to Upcoming");
+        }
+        else
+        {
+            status = DebateStatus.Closed;
+            Console.WriteLine("Status set to Closed");
+        }
+
         var debate = new DebateRound
         {
             Topic = dto.Topic,
-            StartDate = dto.StartDate,
-            EndDate = dto.EndDate,
-            Status = DebateStatus.Upcoming,
+            StartDate = startDate,
+            EndDate = endDate,
+            Status = status,
             GroupId = int.Parse(dto.GroupId),
             Result = string.Empty
         };
 
         _context.DebateRounds.Add(debate);
         await _context.SaveChangesAsync();
+
+        Console.WriteLine($"Debate created with ID: {debate.Id}, Status: {debate.Status}");
 
         return new DebateRoundReadDto
         {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, User, Users, LogOut, Star, Clock, CheckCircle } from 'lucide-react';
+import { MessageCircle, User, Users, LogOut, Star, Clock, CheckCircle, Plus } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 
@@ -7,6 +7,8 @@ const formatTimeRemaining = (endDate) => {
   const now = new Date();
   const end = new Date(endDate);
   const ms = end - now;
+  
+  console.log('Time check:', { now: now.toISOString(), end: end.toISOString(), ms });
   
   if (ms <= 0) return 'Ended';
   
@@ -23,7 +25,11 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
   const [groups, setGroups] = useState([]);
   const [groupDebates, setGroupDebates] = useState({});
   const [showCreate, setShowCreate] = useState(false);
+  const [showCreateDebate, setShowCreateDebate] = useState(false);
+  const [selectedGroupForDebate, setSelectedGroupForDebate] = useState(null);
   const [newGroupName, setNewGroupName] = useState('');
+  const [newDebateTopic, setNewDebateTopic] = useState('');
+  const [debateDuration, setDebateDuration] = useState('60'); // minutes
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const { user, logout } = useAuth();
@@ -71,6 +77,44 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
     } catch (err) {
       alert('Failed to create group: ' + err.message);
     }
+  };
+
+  const handleCreateDebate = async () => {
+    if (!newDebateTopic.trim() || !selectedGroupForDebate) return;
+    
+    try {
+      // Create dates in UTC
+      const now = new Date();
+      const startDate = new Date(now.getTime()).toISOString();
+      const endDate = new Date(now.getTime() + parseInt(debateDuration) * 60000).toISOString();
+      
+      console.log('Creating debate with:', { startDate, endDate, duration: debateDuration });
+      
+      await api.debates.create(
+        newDebateTopic,
+        startDate,
+        endDate,
+        selectedGroupForDebate.toString()
+      );
+      
+      // Reload debates
+      await loadGroups();
+      
+      setNewDebateTopic('');
+      setDebateDuration('60');
+      setShowCreateDebate(false);
+      setSelectedGroupForDebate(null);
+      
+      alert('Debate created successfully!');
+    } catch (err) {
+      alert('Failed to create debate: ' + err.message);
+      console.error('Create debate error:', err);
+    }
+  };
+
+  const openCreateDebateModal = (groupId) => {
+    setSelectedGroupForDebate(groupId);
+    setShowCreateDebate(true);
   };
 
   const handleJoinGroup = (groupId) => {
@@ -168,6 +212,60 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
           </div>
         )}
 
+        {/* Create Debate Modal */}
+        {showCreateDebate && (
+          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center p-4 z-50">
+            <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md border border-purple-700">
+              <h3 className="text-xl font-bold mb-4 text-white">Create New Debate</h3>
+              
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-300 mb-2">Debate Topic</label>
+                <input
+                  type="text"
+                  value={newDebateTopic}
+                  onChange={(e) => setNewDebateTopic(e.target.value)}
+                  placeholder="e.g., Should AI be regulated?"
+                  className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white"
+                />
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-300 mb-2">Duration (minutes)</label>
+                <select
+                  value={debateDuration}
+                  onChange={(e) => setDebateDuration(e.target.value)}
+                  className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white"
+                >
+                  <option value="15">15 minutes</option>
+                  <option value="30">30 minutes</option>
+                  <option value="60">1 hour</option>
+                  <option value="120">2 hours</option>
+                  <option value="1440">24 hours</option>
+                </select>
+              </div>
+
+              <div className="flex space-x-2">
+                <button
+                  onClick={handleCreateDebate}
+                  className="flex-1 bg-purple-600 text-white py-2 rounded-lg hover:bg-purple-700"
+                >
+                  Create Debate
+                </button>
+                <button
+                  onClick={() => {
+                    setShowCreateDebate(false);
+                    setSelectedGroupForDebate(null);
+                    setNewDebateTopic('');
+                  }}
+                  className="flex-1 bg-gray-700 text-gray-300 py-2 rounded-lg hover:bg-gray-600"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Groups Grid */}
         {groups.length === 0 ? (
           <div className="text-center py-12">
@@ -205,7 +303,14 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
                     </div>
                   ) : (
                     <div className="bg-gray-700 rounded-lg p-4 mb-4">
-                      <p className="text-sm text-gray-400">No active debate</p>
+                      <p className="text-sm text-gray-400 mb-2">No active debate</p>
+                      <button
+                        onClick={() => openCreateDebateModal(group.id)}
+                        className="flex items-center space-x-1 text-purple-400 hover:text-purple-300 text-sm"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Start a debate</span>
+                      </button>
                     </div>
                   )}
                   

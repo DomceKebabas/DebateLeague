@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, CheckCircle, XCircle, Send, Trophy, TrendingUp, Star, Wifi, WifiOff } from 'lucide-react';
+import { Clock, CheckCircle, XCircle, Send, Trophy, Wifi, WifiOff } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { signalRService } from '../services/signalRService';
@@ -72,6 +72,16 @@ export default function DebateRoomScreen({ groupId, onBack }) {
   const connectToSignalR = async () => {
     try {
       await signalRService.connect(token);
+      
+      // Wait for connection to be fully established
+      await new Promise(resolve => setTimeout(resolve, 200));
+      
+      if (!signalRService.isConnected()) {
+        console.error('SignalR not connected after connection attempt');
+        setIsConnected(false);
+        return;
+      }
+
       await signalRService.joinGroup(groupId);
       setIsConnected(true);
 
@@ -168,13 +178,26 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     const debates = await api.debates.getActive(groupId);
     
     if (debates.length > 0) {
-      setDebate(debates[0]);
-      await loadArguments(debates[0].id);
+      const debateData = debates[0];
+      setDebate(debateData);
+      await loadArguments(debateData.id);
       
-      const endDate = new Date(debates[0].endDate);
-      if (endDate < new Date()) {
+      // Check if debate has ended
+      const endDate = new Date(debateData.endDate);
+      const now = new Date();
+      
+      console.log('Debate timing:', {
+        now: now.toISOString(),
+        endDate: endDate.toISOString(),
+        hasEnded: endDate < now
+      });
+      
+      if (endDate < now) {
         setPhase('results');
-        loadResult(debates[0].id);
+        loadResult(debateData.id);
+      } else {
+        // For testing, start directly in debating phase
+        setPhase('debating');
       }
     }
   };
