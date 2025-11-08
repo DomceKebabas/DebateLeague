@@ -176,25 +176,23 @@ public class DebateService : IDebateService
         if (debate == null || debate.Status != DebateStatus.Active)
             return false;
 
-        // Check if user already voted (has an argument in this debate)
-        var existingVote = await _context.Arguments
-            .FirstOrDefaultAsync(a => a.DebateRoundId == debateId && a.UserId == userId);
+        // Check if user already voted
+        var existingVote = await _context.Votes
+            .FirstOrDefaultAsync(v => v.DebateRoundId == debateId && v.UserId == userId);
 
         if (existingVote != null)
             return false; // Already voted
 
         // Create a vote as an argument with empty content
-        var voteArgument = new Argument
+        var vote = new Vote
         {
             DebateRoundId = debateId,
             UserId = userId,
-            Content = $"Voted {(isPro ? "Pro" : "Con")}",
             IsPro = isPro,
-            IsAI = false,
-            CreatedAt = DateTime.UtcNow
+            VotedAt = DateTime.UtcNow
         };
 
-        _context.Arguments.Add(voteArgument);
+        _context.Votes.Add(vote);
         await _context.SaveChangesAsync();
         return true;
     }
@@ -237,5 +235,13 @@ public class DebateService : IDebateService
             ConScore = result.ConScore,
             CreatedAt = result.CreatedAt
         };
+    }
+
+    public async Task<List<Vote>> GetDebateVotesAsync(int debateId)
+    {
+        return await _context.Votes
+            .Include(v => v.User)
+            .Where(v => v.DebateRoundId == debateId)
+            .ToListAsync();
     }
 }

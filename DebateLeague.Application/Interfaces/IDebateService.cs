@@ -1,6 +1,7 @@
 ﻿using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.DTOs.DebateRound;
+using DebateLeague.Domain.Entities;
 
 namespace DebateLeague.Application.Interfaces;
 
@@ -14,4 +15,5 @@ public interface IDebateService
     Task<bool> VoteOnDebateAsync(int debateId, string userId, bool isPro);
     Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId);
     Task<AIResultReadDto?> GetDebateResultAsync(int debateId);
+    Task<List<Vote>> GetDebateVotesAsync(int debateId);
 }
