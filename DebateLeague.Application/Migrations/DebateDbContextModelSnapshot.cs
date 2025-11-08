@@ -228,6 +228,71 @@ namespace DebateLeague.Application.Migrations
                     b.ToTable("Questions");
                 });
 
+            modelBuilder.Entity("DebateLeague.Domain.Entities.Team", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DebateRoundId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPro")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TotalWordsUsed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WordLimit")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DebateRoundId");
+
+                    b.ToTable("Teams");
+                });
+
+            modelBuilder.Entity("DebateLeague.Domain.Entities.TeamMember", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsLeader")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TeamId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TurnOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("WordsAllocated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WordsUsed")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeamId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TeamMembers");
+                });
+
             modelBuilder.Entity("DebateLeague.Domain.Entities.User", b =>
                 {
                     b.Property<string>("Id")
@@ -391,6 +456,36 @@ namespace DebateLeague.Application.Migrations
                     b.Navigation("DebateRound");
                 });
 
+            modelBuilder.Entity("DebateLeague.Domain.Entities.Team", b =>
+                {
+                    b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
+                        .WithMany()
+                        .HasForeignKey("DebateRoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DebateRound");
+                });
+
+            modelBuilder.Entity("DebateLeague.Domain.Entities.TeamMember", b =>
+                {
+                    b.HasOne("DebateLeague.Domain.Entities.Team", "Team")
+                        .WithMany("Members")
+                        .HasForeignKey("TeamId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DebateLeague.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Team");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("DebateLeague.Domain.Entities.Vote", b =>
                 {
                     b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
@@ -415,6 +510,11 @@ namespace DebateLeague.Application.Migrations
                     b.Navigation("GroupMembers");
 
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("DebateLeague.Domain.Entities.Team", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }
