@@ -1,35 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, User, Users, LogOut, Star, Clock, CheckCircle, Plus } from 'lucide-react';
+import { MessageCircle, User, Users, LogOut, Star, Clock, Plus, UserPlus, Trophy } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
+import { formatTimeRemaining } from '../utils/formatters';
+import InvitationModal from '../components/groups/InvitationModal';
 
-const formatTimeRemaining = (endDate) => {
-  const now = new Date();
-  const end = new Date(endDate);
-  const ms = end - now;
-  
-  console.log('Time check:', { now: now.toISOString(), end: end.toISOString(), ms });
-  
-  if (ms <= 0) return 'Ended';
-  
-  const hours = Math.floor(ms / 3600000);
-  const minutes = Math.floor((ms % 3600000) / 60000);
-  
-  if (hours > 0) {
-    return `${hours}h ${minutes}m remaining`;
-  }
-  return `${minutes}m remaining`;
-};
-
-export default function GroupsScreen({ onNavigate, onSelectGroup }) {
+export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderboard }) {
   const [groups, setGroups] = useState([]);
   const [groupDebates, setGroupDebates] = useState({});
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateDebate, setShowCreateDebate] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [selectedGroupForDebate, setSelectedGroupForDebate] = useState(null);
+  const [selectedGroupForInvite, setSelectedGroupForInvite] = useState(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [newDebateTopic, setNewDebateTopic] = useState('');
-  const [debateDuration, setDebateDuration] = useState('60'); // minutes
+  const [debateDuration, setDebateDuration] = useState('60');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const { user, logout } = useAuth();
@@ -45,7 +31,6 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
       const groupsData = await api.groups.getAll();
       setGroups(groupsData);
       
-      // Load active debates for each group
       const debates = {};
       for (const group of groupsData) {
         try {
@@ -83,12 +68,9 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
     if (!newDebateTopic.trim() || !selectedGroupForDebate) return;
     
     try {
-      // Create dates in UTC
       const now = new Date();
       const startDate = new Date(now.getTime()).toISOString();
       const endDate = new Date(now.getTime() + parseInt(debateDuration) * 60000).toISOString();
-      
-      console.log('Creating debate with:', { startDate, endDate, duration: debateDuration });
       
       await api.debates.create(
         newDebateTopic,
@@ -97,7 +79,6 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
         selectedGroupForDebate.toString()
       );
       
-      // Reload debates
       await loadGroups();
       
       setNewDebateTopic('');
@@ -117,9 +98,13 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
     setShowCreateDebate(true);
   };
 
+  const openInviteModal = (groupId) => {
+    setSelectedGroupForInvite(groupId);
+    setShowInviteModal(true);
+  };
+
   const handleJoinGroup = (groupId) => {
     onSelectGroup(groupId);
-    onNavigate('debate');
   };
 
   if (loading) {
@@ -143,6 +128,13 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
             <h1 className="text-2xl font-bold text-white">Debate League</h1>
           </div>
           <div className="flex items-center space-x-6">
+            <button
+              onClick={() => onViewLeaderboard(null)}
+              className="flex items-center space-x-2 bg-gray-700 px-4 py-2 rounded-lg hover:bg-gray-600 transition"
+            >
+              <Trophy className="w-5 h-5 text-yellow-400" />
+              <span className="text-white">Leaderboard</span>
+            </button>
             <div className="flex items-center space-x-2 bg-gray-700 px-4 py-2 rounded-lg">
               <Star className="w-5 h-5 text-yellow-500" />
               <span className="text-white font-semibold">{user?.totalScore || 0}</span>
@@ -175,9 +167,10 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
           <h2 className="text-2xl font-bold text-white">Your Groups</h2>
           <button
             onClick={() => setShowCreate(true)}
-            className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition"
+            className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2"
           >
-            Create Group
+            <Plus className="w-5 h-5" />
+            <span>Create Group</span>
           </button>
         </div>
 
@@ -266,6 +259,16 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
           </div>
         )}
 
+        {/* Invitation Modal */}
+        <InvitationModal
+          isOpen={showInviteModal}
+          onClose={() => {
+            setShowInviteModal(false);
+            setSelectedGroupForInvite(null);
+          }}
+          groupId={selectedGroupForInvite}
+        />
+
         {/* Groups Grid */}
         {groups.length === 0 ? (
           <div className="text-center py-12">
@@ -277,6 +280,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
             {groups.map((group) => {
               const debate = groupDebates[group.id];
               const hasActiveDebate = debate && debate.status === 'Active';
+              const isOwner = user && group.ownerId === user.id;
               
               return (
                 <div key={group.id} className="bg-gray-800 rounded-lg shadow-lg p-6 hover:shadow-xl transition border border-gray-700">
@@ -304,22 +308,44 @@ export default function GroupsScreen({ onNavigate, onSelectGroup }) {
                   ) : (
                     <div className="bg-gray-700 rounded-lg p-4 mb-4">
                       <p className="text-sm text-gray-400 mb-2">No active debate</p>
-                      <button
-                        onClick={() => openCreateDebateModal(group.id)}
-                        className="flex items-center space-x-1 text-purple-400 hover:text-purple-300 text-sm"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>Start a debate</span>
-                      </button>
+                      {isOwner && (
+                        <button
+                          onClick={() => openCreateDebateModal(group.id)}
+                          className="flex items-center space-x-1 text-purple-400 hover:text-purple-300 text-sm"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span>Start a debate</span>
+                        </button>
+                      )}
                     </div>
                   )}
                   
-                  <button
-                    onClick={() => handleJoinGroup(group.id)}
-                    className="w-full py-2 rounded-lg transition text-sm font-medium bg-purple-600 text-white hover:bg-purple-700"
-                  >
-                    View Group
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => handleJoinGroup(group.id)}
+                      className="w-full py-2 rounded-lg transition text-sm font-medium bg-purple-600 text-white hover:bg-purple-700"
+                    >
+                      View Group
+                    </button>
+                    
+                    {isOwner && (
+                      <button
+                        onClick={() => openInviteModal(group.id)}
+                        className="w-full py-2 rounded-lg transition text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 flex items-center justify-center space-x-2"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        <span>Invite Members</span>
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => onViewLeaderboard(group.id)}
+                      className="w-full py-2 rounded-lg transition text-sm font-medium bg-gray-700 text-gray-300 hover:bg-gray-600 flex items-center justify-center space-x-2"
+                    >
+                      <Trophy className="w-4 h-4" />
+                      <span>Leaderboard</span>
+                    </button>
+                  </div>
                 </div>
               );
             })}

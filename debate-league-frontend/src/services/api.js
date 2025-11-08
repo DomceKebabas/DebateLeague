@@ -230,5 +230,172 @@ export const api = {
       }
       return true;
     }
+  },
+
+  // NEW: Team endpoints
+  teams: {
+    getDebateTeams: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Team/debate/${debateId}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    getUserTeam: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Team/debate/${debateId}/my-team`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    declineLeadership: async (teamId) => {
+      const response = await fetch(`${API_BASE}/Team/${teamId}/decline-leadership`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    updateWordUsage: async (teamMemberId, wordsUsed) => {
+      const response = await fetch(`${API_BASE}/Team/member/${teamMemberId}/words`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ wordsUsed })
+      });
+      return handleResponse(response);
+    }
+  },
+
+  // NEW: Turn endpoints
+  turns: {
+    getCurrentTurn: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/current`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    getTurnHistory: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/history`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    isUsersTurn: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/is-my-turn`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    completeTurn: async (turnId) => {
+      const response = await fetch(`${API_BASE}/Turn/${turnId}/complete`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    }
+  },
+
+  // NEW: Invitation endpoints
+  invitations: {
+    create: async (groupId) => {
+      const response = await fetch(`${API_BASE}/Invitation`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ groupId })
+      });
+      return handleResponse(response);
+    },
+
+    getGroupInvitations: async (groupId) => {
+      const response = await fetch(`${API_BASE}/Invitation/group/${groupId}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    accept: async (code) => {
+      const response = await fetch(`${API_BASE}/Invitation/${code}/accept`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    revoke: async (code) => {
+      const response = await fetch(`${API_BASE}/Invitation/${code}`, {
+        method: 'DELETE',
+        headers: getAuthHeader()
+      });
+      if (!response.ok) {
+        throw new Error('Failed to revoke invitation');
+      }
+      return true;
+    },
+
+    inviteByUsername: async (groupId, username) => {
+      const response = await fetch(`${API_BASE}/Invitation/invite-user`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeader()
+        },
+        body: JSON.stringify({ groupId, username })
+      });
+      return handleResponse(response);
+    }
+  },
+
+  // NEW: Leaderboard endpoints
+  leaderboard: {
+    getGroupLeaderboard: async (groupId, top = 100) => {
+      const response = await fetch(`${API_BASE}/Leaderboard/group/${groupId}?top=${top}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    getGlobalLeaderboard: async (top = 100) => {
+      const response = await fetch(`${API_BASE}/Leaderboard/global?top=${top}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    getUserStats: async (userId, groupId = null) => {
+      const url = groupId 
+        ? `${API_BASE}/Leaderboard/user/${userId}/stats?groupId=${groupId}`
+        : `${API_BASE}/Leaderboard/user/${userId}/stats`;
+      
+      const response = await fetch(url, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
+    getUserRank: async (userId, groupId) => {
+      const response = await fetch(`${API_BASE}/Leaderboard/user/${userId}/rank?groupId=${groupId}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    }
+  },
+
+  // NEW: Evaluation endpoints
+  evaluation: {
+    getIndividualEvaluation: async (debateId, userId) => {
+      const response = await fetch(`${API_BASE}/Evaluation/debate/${debateId}/individual/${userId}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    }
   }
 };

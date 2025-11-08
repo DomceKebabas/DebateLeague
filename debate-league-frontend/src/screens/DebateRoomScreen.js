@@ -1,26 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, CheckCircle, XCircle, Send, Trophy, Wifi, WifiOff } from 'lucide-react';
+import { Clock, CheckCircle, XCircle, Send, Trophy, Wifi, WifiOff, ArrowLeft, AlertCircle, Crown } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { signalRService } from '../services/signalRService';
+import { useTeam } from '../hooks/useTeam';
+import { useTurn } from '../hooks/useTurn';
+import { formatTimeRemaining } from '../utils/formatters';
+import { countWords } from '../utils/wordCounter';
+import TeamDisplay from '../components/team/TeamDisplay';
+import TurnIndicator from '../components/turn/TurnIndicator';
+import TurnOrderDisplay from '../components/turn/TurnOrderDisplay';
+import ArgumentInput from '../components/arguments/ArgumentInput';
+import EvaluationDisplay from '../components/evaluation/EvaluationDisplay';
 
-const formatTimeRemaining = (endDate) => {
-  const now = new Date();
-  const end = new Date(endDate);
-  const ms = end - now;
-  
-  if (ms <= 0) return 'Ended';
-  
-  const hours = Math.floor(ms / 3600000);
-  const minutes = Math.floor((ms % 3600000) / 60000);
-  
-  if (hours > 0) {
-    return `${hours}h ${minutes}m remaining`;
-  }
-  return `${minutes}m remaining`;
-};
-
-export default function DebateRoomScreen({ groupId, onBack }) {
+export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard }) {
   const [debate, setDebate] = useState(null);
   const [phase, setPhase] = useState('voting');
   const [vote, setVote] = useState(null);
@@ -30,12 +23,17 @@ export default function DebateRoomScreen({ groupId, onBack }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [individualEvaluation, setIndividualEvaluation] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [typingUsers, setTypingUsers] = useState(new Set());
   const [onlineUsers, setOnlineUsers] = useState(new Set());
   const { user, token } = useAuth();
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+
+  // Use custom hooks
+  const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
+  const { currentTurn, turnHistory, isUsersTurn, completeTurn, refresh: refreshTurns } = useTurn(debate?.id, user?.id);
 
   useEffect(() => {
     initializeRoom();
@@ -53,11 +51,9 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       setLoading(true);
       setError(null);
 
-      // Load debate data
       await loadDebate();
       await loadMessages();
 
-      // Connect to SignalR
       if (token) {
         await connectToSignalR();
       }
@@ -73,7 +69,6 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     try {
       await signalRService.connect(token);
       
-      // Wait for connection to be fully established
       await new Promise(resolve => setTimeout(resolve, 200));
       
       if (!signalRService.isConnected()) {
@@ -85,7 +80,6 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       await signalRService.joinGroup(groupId);
       setIsConnected(true);
 
-      // Set up event listeners
       const unsubscribeMessage = signalRService.onMessage((message) => {
         setMessages(prev => [...prev, message]);
       });
@@ -117,6 +111,7 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       const unsubscribeNewArgument = signalRService.onNewArgument((debateId, argument) => {
         if (debate && debate.id === debateId) {
           setDebateArguments(prev => [...prev, argument]);
+          refreshTurns();
         }
       });
 
@@ -148,7 +143,6 @@ export default function DebateRoomScreen({ groupId, onBack }) {
         }
       });
 
-      // Store cleanup functions
       return () => {
         unsubscribeMessage();
         unsubscribeUserJoined();
@@ -182,21 +176,13 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       setDebate(debateData);
       await loadArguments(debateData.id);
       
-      // Check if debate has ended
       const endDate = new Date(debateData.endDate);
       const now = new Date();
-      
-      console.log('Debate timing:', {
-        now: now.toISOString(),
-        endDate: endDate.toISOString(),
-        hasEnded: endDate < now
-      });
       
       if (endDate < now) {
         setPhase('results');
         loadResult(debateData.id);
       } else {
-        // For testing, start directly in debating phase
         setPhase('debating');
       }
     }
@@ -224,6 +210,11 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     try {
       const resultData = await api.debates.getResult(debateId);
       setResult(resultData);
+      
+      if (user) {
+        const evalData = await api.evaluation.getIndividualEvaluation(debateId, user.id);
+        setIndividualEvaluation(evalData);
+      }
     } catch (err) {
       console.error('Failed to load result:', err);
     }
@@ -236,15 +227,45 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       setVote(isPro);
       await api.debates.vote(debate.id, isPro);
       
-      // Notify via SignalR
       if (signalRService.isConnected()) {
         await signalRService.notifyNewVote(groupId, debate.id, isPro);
       }
       
-      setTimeout(() => setPhase('debating'), 1000);
+      setTimeout(() => {
+        setPhase('debating');
+        refreshTeams();
+      }, 1000);
     } catch (err) {
       alert('Failed to vote: ' + err.message);
       setVote(null);
+    }
+  };
+
+  const handleSubmitArgument = async (content) => {
+    if (!debate || !userTeam) return;
+
+    try {
+      const wordCount = countWords(content);
+      
+      const argument = await api.arguments.create(
+        debate.id,
+        content,
+        userTeam.isPro,
+        false
+      );
+
+      setDebateArguments(prev => [...prev, argument]);
+      
+      await completeTurn();
+      
+      if (signalRService.isConnected()) {
+        await signalRService.notifyNewArgument(groupId, debate.id, argument);
+      }
+
+      refreshTeams();
+      refreshTurns();
+    } catch (err) {
+      alert('Failed to submit argument: ' + err.message);
     }
   };
 
@@ -252,17 +273,14 @@ export default function DebateRoomScreen({ groupId, onBack }) {
     if (!newMessage.trim() || !debate) return;
 
     try {
-      // Stop typing indicator
       if (signalRService.isConnected()) {
         await signalRService.notifyTyping(groupId, false);
       }
 
-      // Send via SignalR for instant delivery
       if (signalRService.isConnected()) {
         await signalRService.sendMessage(groupId, newMessage);
       }
 
-      // Also save to database
       await api.messages.create(groupId, newMessage);
       
       setNewMessage('');
@@ -274,18 +292,27 @@ export default function DebateRoomScreen({ groupId, onBack }) {
   const handleTyping = () => {
     if (!signalRService.isConnected()) return;
 
-    // Clear existing timeout
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
     }
 
-    // Send typing indicator
     signalRService.notifyTyping(groupId, true);
 
-    // Set timeout to stop typing indicator
     typingTimeoutRef.current = setTimeout(() => {
       signalRService.notifyTyping(groupId, false);
     }, 2000);
+  };
+
+  const handleDeclineLeadershipClick = async () => {
+    if (!userTeam) return;
+    
+    const confirmed = window.confirm('Are you sure you want to decline leadership? It will be passed to the next team member.');
+    if (confirmed) {
+      const success = await handleDeclineLeadership(userTeam.id);
+      if (success) {
+        alert('Leadership passed successfully');
+      }
+    }
   };
 
   const handleEndDebate = () => {
@@ -294,6 +321,10 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       loadResult(debate.id);
     }
   };
+
+  // Find user's team member info for word limit
+  const userTeamMember = userTeam?.members?.find(m => m.userId === user?.id);
+  const userWordLimit = userTeamMember?.wordsAllocated || 250;
 
   if (loading) {
     return (
@@ -328,8 +359,9 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       {/* Header */}
       <div className="bg-gray-800 shadow-lg border-b border-purple-900">
         <div className="max-w-7xl mx-auto px-4 py-4">
-          <button onClick={onBack} className="text-purple-400 hover:text-purple-300 mb-2">
-            ← Back to Groups
+          <button onClick={onBack} className="text-purple-400 hover:text-purple-300 mb-2 flex items-center space-x-2">
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Groups</span>
           </button>
           <div className="flex justify-between items-start">
             <div>
@@ -413,7 +445,68 @@ export default function DebateRoomScreen({ groupId, onBack }) {
 
       {/* Debate Phase */}
       {phase === 'debating' && (
-        <div className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-4">
+        <div className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-4 space-y-4">
+          {/* Teams Display */}
+          {teams.length > 0 && (
+            <div className="grid md:grid-cols-2 gap-4">
+              {teams.map(team => (
+                <TeamDisplay
+                  key={team.id}
+                  team={team}
+                  isUserTeam={userTeam?.id === team.id}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Leader Actions */}
+          {userTeamMember?.isLeader && (
+            <div className="bg-yellow-900 bg-opacity-20 border border-yellow-700 rounded-lg p-4">
+              <div className="flex items-start space-x-3">
+                <Crown className="w-5 h-5 text-yellow-400 mt-0.5" />
+                <div className="flex-1">
+                  <h4 className="font-semibold text-yellow-400 mb-1">You are the Team Leader!</h4>
+                  <p className="text-sm text-yellow-200 mb-3">
+                    You must present your team's opening statement first.
+                  </p>
+                  <button 
+                    onClick={handleDeclineLeadershipClick}
+                    className="bg-yellow-700 text-white px-4 py-2 rounded-lg hover:bg-yellow-600 text-sm"
+                  >
+                    Decline Leadership (pass to next member)
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Turn Indicator */}
+          {currentTurn && (
+            <TurnIndicator
+              turn={currentTurn}
+              isYourTurn={isUsersTurn}
+            />
+          )}
+
+          {/* Turn Order */}
+          {turnHistory.length > 0 && (
+            <TurnOrderDisplay
+              turns={turnHistory}
+              currentTurnId={currentTurn?.id}
+            />
+          )}
+
+          {/* Argument Input */}
+          {isUsersTurn && userTeam && (
+            <ArgumentInput
+              onSubmit={handleSubmitArgument}
+              wordLimit={userWordLimit}
+              disabled={!isUsersTurn}
+              placeholder="Present your argument here..."
+            />
+          )}
+
+          {/* Messages/Arguments Display */}
           <div className="bg-gray-800 rounded-lg shadow-lg flex-1 flex flex-col overflow-hidden border border-gray-700">
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {messages.length === 0 && debateArguments.length === 0 ? (
@@ -494,7 +587,7 @@ export default function DebateRoomScreen({ groupId, onBack }) {
                     handleTyping();
                   }}
                   onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                  placeholder="Share your thoughts..."
+                  placeholder="Send a message..."
                   className="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-white"
                 />
                 <button
@@ -502,7 +595,6 @@ export default function DebateRoomScreen({ groupId, onBack }) {
                   className="bg-purple-600 text-white px-6 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2"
                 >
                   <Send className="w-5 h-5" />
-                  <span>Send</span>
                 </button>
               </div>
             </div>
@@ -510,7 +602,7 @@ export default function DebateRoomScreen({ groupId, onBack }) {
 
           <button
             onClick={handleEndDebate}
-            className="mt-4 bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition"
+            className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition"
           >
             View Results
           </button>
@@ -520,60 +612,14 @@ export default function DebateRoomScreen({ groupId, onBack }) {
       {/* Results Phase */}
       {phase === 'results' && (
         <div className="flex-1 flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full bg-gray-800 rounded-lg shadow-lg p-8 border border-purple-700">
-            <Trophy className="w-16 h-16 text-yellow-500 mx-auto mb-4" />
-            <h2 className="text-3xl font-bold text-center mb-8 text-white">Debate Results</h2>
-            
-            {result ? (
-              <>
-                <div className="grid grid-cols-2 gap-4 mb-8">
-                  <div className="text-center p-6 bg-green-900 rounded-lg border border-green-700">
-                    <h3 className="text-lg font-bold text-gray-200 mb-2">PRO Side</h3>
-                    <p className="text-4xl font-bold text-green-400">{result.proScore}</p>
-                    <p className="text-sm text-gray-400 mt-2">Points</p>
-                  </div>
-                  <div className="text-center p-6 bg-red-900 rounded-lg border border-red-700">
-                    <h3 className="text-lg font-bold text-gray-200 mb-2">CON Side</h3>
-                    <p className="text-4xl font-bold text-red-400">{result.conScore}</p>
-                    <p className="text-sm text-gray-400 mt-2">Points</p>
-                  </div>
-                </div>
-
-                <div className="bg-gray-700 p-6 rounded-lg mb-6 border border-gray-600">
-                  <h3 className="font-bold text-white mb-2">AI Summary</h3>
-                  <p className="text-gray-300 text-sm leading-relaxed">
-                    {result.summary}
-                  </p>
-                </div>
-
-                <div className="text-center mb-6">
-                  <div className={`inline-flex items-center space-x-2 px-6 py-3 rounded-full border ${
-                    result.proScore > result.conScore
-                      ? 'bg-green-900 text-green-300 border-green-700'
-                      : result.conScore > result.proScore
-                      ? 'bg-red-900 text-red-300 border-red-700'
-                      : 'bg-gray-700 text-gray-300 border-gray-600'
-                  }`}>
-                    <Trophy className="w-5 h-5" />
-                    <span className="font-bold">
-                      {result.proScore > result.conScore
-                        ? 'PRO Side Wins!'
-                        : result.conScore > result.proScore
-                        ? 'CON Side Wins!'
-                        : "It's a Tie!"}
-                    </span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="text-center py-12">
-                <p className="text-gray-400">Results not available yet. Check back later!</p>
-              </div>
-            )}
-
+          <div className="max-w-4xl w-full">
+            <EvaluationDisplay
+              result={result}
+              individualEvaluation={individualEvaluation}
+            />
             <button
               onClick={onBack}
-              className="w-full bg-purple-600 text-white py-2 rounded-lg hover:bg-purple-700 transition"
+              className="w-full mt-6 bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 transition font-semibold"
             >
               Back to Groups
             </button>
