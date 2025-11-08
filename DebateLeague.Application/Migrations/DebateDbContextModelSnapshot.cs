@@ -256,6 +256,34 @@ namespace DebateLeague.Application.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("DebateLeague.Domain.Entities.Vote", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DebateRoundId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsPro")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("VotedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DebateRoundId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Votes");
+                });
+
             modelBuilder.Entity("DebateLeague.Domain.Entities.AIResult", b =>
                 {
                     b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
@@ -361,6 +389,25 @@ namespace DebateLeague.Application.Migrations
                         .IsRequired();
 
                     b.Navigation("DebateRound");
+                });
+
+            modelBuilder.Entity("DebateLeague.Domain.Entities.Vote", b =>
+                {
+                    b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
+                        .WithMany()
+                        .HasForeignKey("DebateRoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DebateLeague.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DebateRound");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("DebateLeague.Domain.Entities.Group", b =>

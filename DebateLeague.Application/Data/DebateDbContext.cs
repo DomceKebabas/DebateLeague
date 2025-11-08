@@ -13,6 +13,7 @@ public class DebateDbContext : DbContext
     public DbSet<Argument> Arguments { get; set; }
     public DbSet<AIResult> AIResults { get; set; }
     public DbSet<Question> Questions { get; set; }
+    public DbSet<Vote> Votes { get; set; }
 
     public DebateDbContext(DbContextOptions<DebateDbContext> options)
         : base(options) { }
