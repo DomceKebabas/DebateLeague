@@ -10,10 +10,12 @@ namespace DebateLeague.Application.Services;
 public class ArgumentService : IArgumentService
 {
     private readonly DebateDbContext _context;
+    private readonly ITurnService  _turnService;
 
-    public ArgumentService(DebateDbContext context)
+    public ArgumentService(DebateDbContext context,  ITurnService turnService)
     {
         _context = context;
+        _turnService = turnService;
     }
 
     public async Task<ArgumentReadDto?> CreateArgumentAsync(ArgumentCreateDto dto)
@@ -35,6 +37,12 @@ public class ArgumentService : IArgumentService
 
         _context.Arguments.Add(argument);
         await _context.SaveChangesAsync();
+        
+        var currentTurn = await _turnService.GetCurrentTurnAsync(dto.DebateRoundId);
+        if (currentTurn != null && currentTurn.UserId == dto.UserId)
+        {
+            await _turnService.CompleteTurnAsync(currentTurn.Id);
+        }
 
         var user = await _context.Users.FindAsync(dto.UserId);
 
