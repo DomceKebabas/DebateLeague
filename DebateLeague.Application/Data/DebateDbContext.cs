@@ -17,6 +17,7 @@ public class DebateDbContext : DbContext
     public DbSet<TeamMember> TeamMembers { get; set; }
     public DbSet<Team> Teams { get; set; }
     public DbSet<Turn> Turns { get; set; }
+    public DbSet<Invitation> Invitations { get; set; }
 
     public DebateDbContext(DbContextOptions<DebateDbContext> options)
         : base(options) { }

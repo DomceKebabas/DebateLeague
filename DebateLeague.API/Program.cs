@@ -116,6 +116,7 @@ builder.Services.AddScoped<IArgumentService, ArgumentService>();
 builder.Services.AddScoped<IMessageService, MessageService>();
 builder.Services.AddScoped<ITeamService, TeamService>();
 builder.Services.AddScoped<ITurnService, TurnService>();
+builder.Services.AddScoped<IInvitationService, InvitationService>();
 
 var app = builder.Build();
 
