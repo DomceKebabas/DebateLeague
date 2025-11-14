@@ -22,8 +22,8 @@ public class TurnService : ITurnService
         var existingTurn = await _context.Turns
             .FirstOrDefaultAsync(m => m.DebateRoundId == debateId);
         
-        if (existingTurn == null)
-            return await GetCurrentTurnAsync(debateId); //TODO 
+        if (existingTurn != null)
+            return await GetCurrentTurnAsync(debateId);
         
         var teams = await _context.Teams
             .Include(t => t.Members.OrderBy(m => m.TurnOrder))
