@@ -168,6 +168,70 @@ namespace DebateLeague.Application.Migrations
                     b.ToTable("GroupMembers");
                 });
 
+            modelBuilder.Entity("DebateLeague.Domain.Entities.IndividualEvaluation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContentFeedback")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ContentScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DebateRoundId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ImprovementAreas")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Strengths")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StructureFeedback")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StructureScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StyleFeedback")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StyleScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TeamworkFeedback")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TeamworkScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TotalScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DebateRoundId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("IndividualEvaluations");
+                });
+
             modelBuilder.Entity("DebateLeague.Domain.Entities.Invitation", b =>
                 {
                     b.Property<int>("Id")
@@ -387,9 +451,15 @@ namespace DebateLeague.Application.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Losses")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalDebates")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("TotalScore")
                         .HasColumnType("INTEGER");
@@ -397,6 +467,9 @@ namespace DebateLeague.Application.Migrations
                     b.Property<string>("Username")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("Wins")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -504,6 +577,25 @@ namespace DebateLeague.Application.Migrations
                         .IsRequired();
 
                     b.Navigation("Group");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("DebateLeague.Domain.Entities.IndividualEvaluation", b =>
+                {
+                    b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
+                        .WithMany()
+                        .HasForeignKey("DebateRoundId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DebateLeague.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DebateRound");
 
                     b.Navigation("User");
                 });
