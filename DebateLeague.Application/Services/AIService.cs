@@ -15,7 +15,8 @@ public class AIService : IAIService
     private readonly IConfiguration _configuration;
     private readonly ILeaderboardService _leaderboardService;
     private readonly ChatClient _chatClient;
-
+    private readonly bool _aiEnabled;
+    
     public AIService(
         DebateDbContext context, 
         IConfiguration configuration,
@@ -25,14 +26,24 @@ public class AIService : IAIService
         _configuration = configuration;
         _leaderboardService = leaderboardService;
         
-        var apiKey = configuration["OpenAI:ApiKey"];
-        if (string.IsNullOrEmpty(apiKey))
-            throw new InvalidOperationException("OpenAI API key not configured");
-            
-        _chatClient = new ChatClient("gpt-5-nano", apiKey);
+        _aiEnabled = configuration.GetValue<bool>("FeatureFlags:EnableAIEvaluation");
+        
+        if (_aiEnabled)
+        {
+            var apiKey = configuration["OpenAI:ApiKey"];
+            if (!string.IsNullOrEmpty(apiKey))
+            {
+                _chatClient = new ChatClient("gpt-4o", apiKey);
+            }
+        }
     }
     public async Task<AIResultReadDto?> EvaluateDebateAsync(int debateRoundId)
     {
+        if (!_aiEnabled)
+        {
+            return CreateMockEvaluation(debateRoundId); // ← Mock duomenys testavimui
+        }
+        
         var debate = await _context.DebateRounds
             .Include(d => d.Group)
             .FirstOrDefaultAsync(d => d.Id == debateRoundId);
@@ -330,5 +341,17 @@ public class AIService : IAIService
             Console.WriteLine($"Failed to parse individual evaluation: {ex.Message}");
             return (200, 100, 100, 100, "", "", "", "", "", "");
         }
+    }
+    private AIResultReadDto CreateMockEvaluation(int debateRoundId)
+    {
+        return new AIResultReadDto
+        {
+            Id = new Random().Next(1, 1000),
+            DebateRoundId = debateRoundId,
+            ProScore = 650,
+            ConScore = 550,
+            Summary = "Mock evaluation: PRO team presented stronger arguments with better evidence.",
+            CreatedAt = DateTime.UtcNow
+        };
     }
 }
