@@ -146,6 +146,14 @@ export const api = {
         headers: getAuthHeader()
       });
       return handleResponse(response);
+    },
+
+    // NEW: Get votes for a debate
+    getVotes: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Debate/${debateId}/votes`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
     }
   },
 
@@ -232,7 +240,6 @@ export const api = {
     }
   },
 
-  // NEW: Team endpoints
   teams: {
     getDebateTeams: async (debateId) => {
       const response = await fetch(`${API_BASE}/Team/debate/${debateId}`, {
@@ -269,7 +276,6 @@ export const api = {
     }
   },
 
-  // NEW: Turn endpoints
   turns: {
     getCurrentTurn: async (debateId) => {
       const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/current`, {
@@ -301,7 +307,6 @@ export const api = {
     }
   },
 
-  // NEW: Invitation endpoints
   invitations: {
     create: async (groupId) => {
       const response = await fetch(`${API_BASE}/Invitation`, {
@@ -354,7 +359,6 @@ export const api = {
     }
   },
 
-  // NEW: Leaderboard endpoints
   leaderboard: {
     getGroupLeaderboard: async (groupId, top = 100) => {
       const response = await fetch(`${API_BASE}/Leaderboard/group/${groupId}?top=${top}`, {
@@ -389,10 +393,9 @@ export const api = {
     }
   },
 
-  // NEW: Evaluation endpoints
   evaluation: {
     getIndividualEvaluation: async (debateId, userId) => {
-      const response = await fetch(`${API_BASE}/Evaluation/debate/${debateId}/individual/${userId}`, {
+      const response = await fetch(`${API_BASE}/AI/individual/${debateId}/${userId}`, {
         headers: getAuthHeader()
       });
       return handleResponse(response);

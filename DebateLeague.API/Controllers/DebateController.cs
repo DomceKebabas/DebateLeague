@@ -128,6 +128,14 @@ public class DebateController : ControllerBase
 
         return Ok(result);
     }
+    
+    [HttpGet("{debateId}/votes")]
+    [Authorize]
+    public async Task<IActionResult> GetDebateVotes(int debateId)
+    {
+        var votes = await _debateService.GetDebateVotesAsync(debateId);
+        return Ok(votes);
+    }
 }
 
 public class VoteRequest
