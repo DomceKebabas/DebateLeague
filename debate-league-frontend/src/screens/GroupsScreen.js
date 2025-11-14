@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MessageCircle, User, Users, LogOut, Star, Clock, Plus, UserPlus, Trophy } from 'lucide-react';
+import { MessageCircle, User, Users, LogOut, Star, Clock, Plus, UserPlus, Trophy, Hash } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { formatTimeRemaining } from '../utils/formatters';
@@ -11,11 +11,13 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateDebate, setShowCreateDebate] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showJoinModal, setShowJoinModal] = useState(false);
   const [selectedGroupForDebate, setSelectedGroupForDebate] = useState(null);
   const [selectedGroupForInvite, setSelectedGroupForInvite] = useState(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [newDebateTopic, setNewDebateTopic] = useState('');
-  const [debateDuration, setDebateDuration] = useState('60');
+  const [debateDuration, setDebateDuration] = useState('1440'); // 24 hours default
+  const [joinCode, setJoinCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const { user, logout } = useAuth();
@@ -29,10 +31,8 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       setLoading(true);
       setError(null);
       
-      // Get all groups
       const allGroups = await api.groups.getAll();
       
-      // Filter only groups where user is a member
       const userGroups = [];
       for (const group of allGroups) {
         const members = await api.groups.getMembers(group.id);
@@ -44,7 +44,6 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       
       setGroups(userGroups);
       
-      // Load debates for user's groups
       const debates = {};
       for (const group of userGroups) {
         try {
@@ -73,6 +72,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       setGroups([...groups, group]);
       setNewGroupName('');
       setShowCreate(false);
+      await loadGroups();
     } catch (err) {
       alert('Failed to create group: ' + err.message);
     }
@@ -96,14 +96,28 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       await loadGroups();
       
       setNewDebateTopic('');
-      setDebateDuration('60');
+      setDebateDuration('1440');
       setShowCreateDebate(false);
       setSelectedGroupForDebate(null);
       
-      alert('Debate created successfully! You can now join to vote.');
+      alert('Debate created successfully! Members can now vote PRO or CON.');
     } catch (err) {
       alert('Failed to create debate: ' + err.message);
       console.error('Create debate error:', err);
+    }
+  };
+
+  const handleJoinWithCode = async () => {
+    if (!joinCode.trim()) return;
+    
+    try {
+      await api.invitations.accept(joinCode.trim().toUpperCase());
+      setJoinCode('');
+      setShowJoinModal(false);
+      await loadGroups();
+      alert('Successfully joined group!');
+    } catch (err) {
+      alert('Failed to join group: ' + err.message);
     }
   };
 
@@ -179,14 +193,62 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
 
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-2xl font-bold text-white">Your Groups</h2>
-          <button
-            onClick={() => setShowCreate(true)}
-            className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Create Group</span>
-          </button>
+          <div className="flex space-x-2">
+            <button
+              onClick={() => setShowJoinModal(true)}
+              className="bg-gray-700 text-white px-4 py-2 rounded-lg hover:bg-gray-600 transition flex items-center space-x-2"
+            >
+              <Hash className="w-5 h-5" />
+              <span>Join with Code</span>
+            </button>
+            <button
+              onClick={() => setShowCreate(true)}
+              className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2"
+            >
+              <Plus className="w-5 h-5" />
+              <span>Create Group</span>
+            </button>
+          </div>
         </div>
+
+        {/* Join with Code Modal */}
+        {showJoinModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center p-4 z-50">
+            <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md border border-purple-700">
+              <h3 className="text-xl font-bold mb-4 text-white">Join Group with Code</h3>
+              <p className="text-sm text-gray-400 mb-4">
+                Enter the invitation code you received to join a group.
+              </p>
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                onKeyPress={(e) => e.key === 'Enter' && handleJoinWithCode()}
+                placeholder="Enter code (e.g., ABC12345)"
+                maxLength={8}
+                className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg mb-4 text-white uppercase text-center text-lg font-mono"
+              />
+              <div className="flex space-x-2">
+                <button
+                  onClick={handleJoinWithCode}
+                  disabled={!joinCode.trim()}
+                  className="flex-1 bg-purple-600 text-white py-2 rounded-lg hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Join Group
+                </button>
+                <button
+                  onClick={() => {
+                    setShowJoinModal(false);
+                    setJoinCode('');
+                  }}
+                  className="flex-1 bg-gray-700 text-gray-300 py-2 rounded-lg hover:bg-gray-600"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Create Group Modal */}
         {showCreate && (
@@ -237,18 +299,25 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
               </div>
 
               <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-300 mb-2">Duration (minutes)</label>
+                <label className="block text-sm font-medium text-gray-300 mb-2">Duration</label>
                 <select
                   value={debateDuration}
                   onChange={(e) => setDebateDuration(e.target.value)}
                   className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white"
                 >
-                  <option value="15">15 minutes</option>
-                  <option value="30">30 minutes</option>
                   <option value="60">1 hour</option>
-                  <option value="120">2 hours</option>
-                  <option value="1440">24 hours</option>
+                  <option value="180">3 hours</option>
+                  <option value="360">6 hours</option>
+                  <option value="720">12 hours</option>
+                  <option value="1440">24 hours (recommended)</option>
                 </select>
+              </div>
+
+              <div className="mb-4 bg-blue-900 bg-opacity-20 border border-blue-700 rounded-lg p-3">
+                <p className="text-sm text-blue-200">
+                  <strong>Note:</strong> After creating the debate, members will have time to vote PRO or CON. 
+                  Teams will be automatically created once voting is complete.
+                </p>
               </div>
 
               <div className="flex space-x-2">
@@ -287,7 +356,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
         {groups.length === 0 ? (
           <div className="text-center py-12">
             <Users className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <p className="text-gray-400">No groups yet. Create one to get started!</p>
+            <p className="text-gray-400 mb-4">No groups yet. Create one or join with a code!</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
