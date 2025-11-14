@@ -28,11 +28,25 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
     try {
       setLoading(true);
       setError(null);
-      const groupsData = await api.groups.getAll();
-      setGroups(groupsData);
       
+      // Get all groups
+      const allGroups = await api.groups.getAll();
+      
+      // Filter only groups where user is a member
+      const userGroups = [];
+      for (const group of allGroups) {
+        const members = await api.groups.getMembers(group.id);
+        const isMember = members.some(member => member.userId === user.id);
+        if (isMember) {
+          userGroups.push(group);
+        }
+      }
+      
+      setGroups(userGroups);
+      
+      // Load debates for user's groups
       const debates = {};
-      for (const group of groupsData) {
+      for (const group of userGroups) {
         try {
           const activeDebates = await api.debates.getActive(group.id);
           if (activeDebates.length > 0) {
@@ -86,7 +100,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       setShowCreateDebate(false);
       setSelectedGroupForDebate(null);
       
-      alert('Debate created successfully!');
+      alert('Debate created successfully! You can now join to vote.');
     } catch (err) {
       alert('Failed to create debate: ' + err.message);
       console.error('Create debate error:', err);

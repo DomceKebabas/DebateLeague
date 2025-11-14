@@ -17,6 +17,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const [debate, setDebate] = useState(null);
   const [phase, setPhase] = useState('voting');
   const [vote, setVote] = useState(null);
+  const [hasVoted, setHasVoted] = useState(false);
   const [debateArguments, setDebateArguments] = useState([]);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
@@ -30,6 +31,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const { user, token } = useAuth();
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const messageHandledRef = useRef(new Set());
 
   // Use custom hooks
   const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
@@ -81,7 +83,28 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setIsConnected(true);
 
       const unsubscribeMessage = signalRService.onMessage((message) => {
-        setMessages(prev => [...prev, message]);
+        // Prevent duplicate messages
+        const messageKey = `${message.userId}-${message.content}-${new Date(message.timestamp || Date.now()).getTime()}`;
+        if (messageHandledRef.current.has(messageKey)) {
+          return;
+        }
+        messageHandledRef.current.add(messageKey);
+        
+        // Clean old keys after 5 seconds
+        setTimeout(() => {
+          messageHandledRef.current.delete(messageKey);
+        }, 5000);
+        
+        setMessages(prev => {
+          // Check if message already exists
+          const exists = prev.some(m => 
+            m.userId === message.userId && 
+            m.content === message.content &&
+            Math.abs(new Date(m.timestamp || m.sentAt) - new Date(message.timestamp || Date.now())) < 1000
+          );
+          if (exists) return prev;
+          return [...prev, message];
+        });
       });
 
       const unsubscribeUserJoined = signalRService.onUserJoined((username) => {
@@ -110,7 +133,12 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
       const unsubscribeNewArgument = signalRService.onNewArgument((debateId, argument) => {
         if (debate && debate.id === debateId) {
-          setDebateArguments(prev => [...prev, argument]);
+          setDebateArguments(prev => {
+            // Prevent duplicates
+            const exists = prev.some(a => a.id === argument.id);
+            if (exists) return prev;
+            return [...prev, argument];
+          });
           refreshTurns();
         }
       });
@@ -176,14 +204,27 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setDebate(debateData);
       await loadArguments(debateData.id);
       
-      const endDate = new Date(debateData.endDate);
-      const now = new Date();
-      
-      if (endDate < now) {
-        setPhase('results');
-        loadResult(debateData.id);
+      // Check if debate is active
+      if (debateData.status === 'Active') {
+        // Check if user has already voted
+        const votes = await api.debates.getVotes(debateData.id);
+        const userVote = votes.find(v => v.userId === user.id);
+        
+        if (userVote) {
+          setHasVoted(true);
+          setVote(userVote.isPro);
+          setPhase('debating');
+        } else {
+          setPhase('voting');
+        }
       } else {
-        setPhase('debating');
+        const endDate = new Date(debateData.endDate);
+        const now = new Date();
+        
+        if (endDate < now) {
+          setPhase('results');
+          loadResult(debateData.id);
+        }
       }
     }
   };
@@ -221,11 +262,12 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   };
 
   const handleVote = async (isPro) => {
-    if (!debate) return;
+    if (!debate || hasVoted) return;
     
     try {
       setVote(isPro);
       await api.debates.vote(debate.id, isPro);
+      setHasVoted(true);
       
       if (signalRService.isConnected()) {
         await signalRService.notifyNewVote(groupId, debate.id, isPro);
@@ -238,6 +280,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     } catch (err) {
       alert('Failed to vote: ' + err.message);
       setVote(null);
+      setHasVoted(false);
     }
   };
 
@@ -245,8 +288,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     if (!debate || !userTeam) return;
 
     try {
-      const wordCount = countWords(content);
-      
       const argument = await api.arguments.create(
         debate.id,
         content,
@@ -254,7 +295,11 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         false
       );
 
-      setDebateArguments(prev => [...prev, argument]);
+      setDebateArguments(prev => {
+        const exists = prev.some(a => a.id === argument.id);
+        if (exists) return prev;
+        return [...prev, argument];
+      });
       
       await completeTurn();
       
@@ -277,10 +322,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         await signalRService.notifyTyping(groupId, false);
       }
 
-      if (signalRService.isConnected()) {
-        await signalRService.sendMessage(groupId, newMessage);
-      }
-
+      // Only send via REST API - SignalR will broadcast
       await api.messages.create(groupId, newMessage);
       
       setNewMessage('');
@@ -325,6 +367,9 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   // Find user's team member info for word limit
   const userTeamMember = userTeam?.members?.find(m => m.userId === user?.id);
   const userWordLimit = userTeamMember?.wordsAllocated || 250;
+
+  // Check if user can send messages (only during their turn)
+  const canSendMessage = isUsersTurn;
 
   if (loading) {
     return (
@@ -411,15 +456,18 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         <div className="flex-1 flex items-center justify-center p-4">
           <div className="max-w-2xl w-full bg-gray-800 rounded-lg shadow-lg p-8 border border-purple-700">
             <h2 className="text-2xl font-bold text-center mb-8 text-white">Cast Your Vote</h2>
+            <p className="text-center text-gray-400 mb-6">
+              Choose your position on this debate topic. You'll be placed on a team based on your vote.
+            </p>
             <div className="grid grid-cols-2 gap-4">
               <button
                 onClick={() => handleVote(true)}
-                disabled={vote !== null}
+                disabled={hasVoted}
                 className={`p-8 rounded-lg border-2 transition ${
                   vote === true
                     ? 'border-green-500 bg-green-900'
                     : 'border-gray-600 hover:border-green-500 bg-gray-700'
-                } ${vote !== null && vote !== true ? 'opacity-50 cursor-not-allowed' : ''}`}
+                } ${hasVoted && vote !== true ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
                 <h3 className="text-xl font-bold text-white">PRO</h3>
@@ -427,12 +475,12 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
               </button>
               <button
                 onClick={() => handleVote(false)}
-                disabled={vote !== null}
+                disabled={hasVoted}
                 className={`p-8 rounded-lg border-2 transition ${
                   vote === false
                     ? 'border-red-500 bg-red-900'
                     : 'border-gray-600 hover:border-red-500 bg-gray-700'
-                } ${vote !== null && vote !== false ? 'opacity-50 cursor-not-allowed' : ''}`}
+                } ${hasVoted && vote !== false ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
                 <h3 className="text-xl font-bold text-white">CON</h3>
@@ -488,6 +536,21 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             />
           )}
 
+          {/* Not Your Turn Warning */}
+          {!isUsersTurn && userTeam && (
+            <div className="bg-orange-900 bg-opacity-20 border border-orange-700 rounded-lg p-4">
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="w-5 h-5 text-orange-400 mt-0.5" />
+                <div>
+                  <h4 className="font-semibold text-orange-400 mb-1">Not Your Turn</h4>
+                  <p className="text-sm text-orange-200">
+                    Please wait for {currentTurn?.username} to submit their argument. You cannot send arguments or messages until it's your turn.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Turn Order */}
           {turnHistory.length > 0 && (
             <TurnOrderDisplay
@@ -497,46 +560,24 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
           )}
 
           {/* Argument Input */}
-          {isUsersTurn && userTeam && (
+          {userTeam && (
             <ArgumentInput
               onSubmit={handleSubmitArgument}
               wordLimit={userWordLimit}
               disabled={!isUsersTurn}
-              placeholder="Present your argument here..."
+              placeholder={isUsersTurn ? "Present your argument here..." : "Wait for your turn to submit arguments"}
             />
           )}
 
-          {/* Messages/Arguments Display */}
+          {/* Arguments Display */}
           <div className="bg-gray-800 rounded-lg shadow-lg flex-1 flex flex-col overflow-hidden border border-gray-700">
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {messages.length === 0 && debateArguments.length === 0 ? (
+              {debateArguments.length === 0 ? (
                 <div className="text-center py-12">
-                  <p className="text-gray-400">No messages yet. Be the first to share your thoughts!</p>
+                  <p className="text-gray-400">No arguments yet. Waiting for the first team leader to present their case.</p>
                 </div>
               ) : (
                 <>
-                  {messages.map((msg) => msg.isSystem ? (
-                    <div key={msg.id} className="text-center">
-                      <span className="text-xs text-gray-500 italic">{msg.content}</span>
-                    </div>
-                  ) : (
-                    <div
-                      key={msg.id}
-                      className={`flex ${msg.username === user.username ? 'justify-end' : 'justify-start'}`}
-                    >
-                      <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${
-                        msg.username === user.username
-                          ? 'bg-purple-600 text-white'
-                          : 'bg-gray-700 text-gray-200'
-                      }`}>
-                        <div className="flex items-center space-x-2 mb-1">
-                          <span className="font-semibold text-sm">{msg.username || 'Anonymous'}</span>
-                        </div>
-                        <p className="text-sm">{msg.content}</p>
-                      </div>
-                    </div>
-                  ))}
-                  
                   {debateArguments.map((arg) => (
                     <div
                       key={arg.id}
@@ -562,7 +603,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                             </span>
                           )}
                         </div>
-                        <p className="text-sm">{arg.content}</p>
+                        <p className="text-sm whitespace-pre-wrap">{arg.content}</p>
                       </div>
                     </div>
                   ))}
@@ -578,21 +619,31 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             )}
 
             <div className="border-t border-gray-700 p-4">
+              {!canSendMessage && (
+                <div className="mb-2 text-sm text-orange-400 flex items-center space-x-2">
+                  <AlertCircle className="w-4 h-4" />
+                  <span>You can only send messages during your turn</span>
+                </div>
+              )}
               <div className="flex space-x-2">
                 <input
                   type="text"
                   value={newMessage}
                   onChange={(e) => {
                     setNewMessage(e.target.value);
-                    handleTyping();
+                    if (canSendMessage) {
+                      handleTyping();
+                    }
                   }}
-                  onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
-                  placeholder="Send a message..."
-                  className="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-white"
+                  onKeyPress={(e) => e.key === 'Enter' && canSendMessage && handleSendMessage()}
+                  placeholder={canSendMessage ? "Send a message..." : "Wait for your turn to send messages"}
+                  disabled={!canSendMessage}
+                  className="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-white disabled:opacity-50 disabled:cursor-not-allowed"
                 />
                 <button
                   onClick={handleSendMessage}
-                  className="bg-purple-600 text-white px-6 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2"
+                  disabled={!canSendMessage}
+                  className="bg-purple-600 text-white px-6 py-2 rounded-lg hover:bg-purple-700 transition flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Send className="w-5 h-5" />
                 </button>
