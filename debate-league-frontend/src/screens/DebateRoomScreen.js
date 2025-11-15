@@ -15,7 +15,7 @@ import EvaluationDisplay from '../components/evaluation/EvaluationDisplay';
 
 export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard }) {
   const [debate, setDebate] = useState(null);
-  const [phase, setPhase] = useState('voting');
+  const [phase, setPhase] = useState(null); // Will be determined by loadDebate
   const [vote, setVote] = useState(null);
   const [hasVoted, setHasVoted] = useState(false);
   const [debateArguments, setDebateArguments] = useState([]);
@@ -32,6 +32,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const messageHandledRef = useRef(new Set());
+  const voteCheckedRef = useRef(false);
 
   // Use custom hooks
   const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
@@ -83,20 +84,17 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setIsConnected(true);
 
       const unsubscribeMessage = signalRService.onMessage((message) => {
-        // Prevent duplicate messages
         const messageKey = `${message.userId}-${message.content}-${new Date(message.timestamp || Date.now()).getTime()}`;
         if (messageHandledRef.current.has(messageKey)) {
           return;
         }
         messageHandledRef.current.add(messageKey);
         
-        // Clean old keys after 5 seconds
         setTimeout(() => {
           messageHandledRef.current.delete(messageKey);
         }, 5000);
         
         setMessages(prev => {
-          // Check if message already exists
           const exists = prev.some(m => 
             m.userId === message.userId && 
             m.content === message.content &&
@@ -134,7 +132,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       const unsubscribeNewArgument = signalRService.onNewArgument((debateId, argument) => {
         if (debate && debate.id === debateId) {
           setDebateArguments(prev => {
-            // Prevent duplicates
             const exists = prev.some(a => a.id === argument.id);
             if (exists) return prev;
             return [...prev, argument];
@@ -150,6 +147,11 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
           isSystem: true,
           timestamp: new Date()
         }]);
+        
+        // Refresh teams after someone votes
+        setTimeout(() => {
+          refreshTeams();
+        }, 1000);
       });
 
       const unsubscribeTyping = signalRService.onTyping((username, isTyping) => {
@@ -204,18 +206,41 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setDebate(debateData);
       await loadArguments(debateData.id);
       
-      // Check if debate is active
+      // Check debate status and determine phase
       if (debateData.status === 'Active') {
-        // Check if user has already voted
-        const votes = await api.debates.getVotes(debateData.id);
-        const userVote = votes.find(v => v.userId === user.id);
-        
-        if (userVote) {
-          setHasVoted(true);
-          setVote(userVote.isPro);
-          setPhase('debating');
+        // Check if user has voted
+        if (!voteCheckedRef.current) {
+          try {
+            const votes = await api.debates.getVotes(debateData.id);
+            const userVote = votes.find(v => v.userId === user.id);
+            
+            if (userVote) {
+              console.log('User already voted:', userVote);
+              setHasVoted(true);
+              setVote(userVote.isPro);
+              setPhase('debating');
+              
+              // Load teams if they exist
+              await refreshTeams();
+            } else {
+              console.log('User has not voted yet');
+              setHasVoted(false);
+              setVote(null);
+              setPhase('voting');
+            }
+            
+            voteCheckedRef.current = true;
+          } catch (err) {
+            console.error('Error checking votes:', err);
+            setPhase('voting');
+          }
         } else {
-          setPhase('voting');
+          // Already checked, use current state
+          if (hasVoted) {
+            setPhase('debating');
+          } else {
+            setPhase('voting');
+          }
         }
       } else {
         const endDate = new Date(debateData.endDate);
@@ -224,6 +249,8 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         if (endDate < now) {
           setPhase('results');
           loadResult(debateData.id);
+        } else {
+          setPhase('voting');
         }
       }
     }
@@ -266,18 +293,21 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     
     try {
       setVote(isPro);
-      await api.debates.vote(debate.id, isPro);
       setHasVoted(true);
+      
+      await api.debates.vote(debate.id, isPro);
       
       if (signalRService.isConnected()) {
         await signalRService.notifyNewVote(groupId, debate.id, isPro);
       }
       
-      setTimeout(() => {
+      // Wait a bit then switch to debating phase
+      setTimeout(async () => {
         setPhase('debating');
-        refreshTeams();
+        await refreshTeams();
       }, 1000);
     } catch (err) {
+      console.error('Vote error:', err);
       alert('Failed to vote: ' + err.message);
       setVote(null);
       setHasVoted(false);
@@ -322,7 +352,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         await signalRService.notifyTyping(groupId, false);
       }
 
-      // Only send via REST API - SignalR will broadcast
       await api.messages.create(groupId, newMessage);
       
       setNewMessage('');
@@ -364,11 +393,8 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     }
   };
 
-  // Find user's team member info for word limit
   const userTeamMember = userTeam?.members?.find(m => m.userId === user?.id);
   const userWordLimit = userTeamMember?.wordsAllocated || 250;
-
-  // Check if user can send messages (only during their turn)
   const canSendMessage = isUsersTurn;
 
   if (loading) {
@@ -487,6 +513,13 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                 <p className="text-gray-400 mt-2">Oppose the statement</p>
               </button>
             </div>
+            {hasVoted && (
+              <div className="mt-6 bg-blue-900 bg-opacity-20 border border-blue-700 rounded-lg p-4 text-center">
+                <p className="text-blue-200">
+                  Vote recorded! Waiting for other participants...
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -494,7 +527,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       {/* Debate Phase */}
       {phase === 'debating' && (
         <div className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-4 space-y-4">
-          {/* Teams Display */}
           {teams.length > 0 && (
             <div className="grid md:grid-cols-2 gap-4">
               {teams.map(team => (
@@ -507,7 +539,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             </div>
           )}
 
-          {/* Leader Actions */}
           {userTeamMember?.isLeader && (
             <div className="bg-yellow-900 bg-opacity-20 border border-yellow-700 rounded-lg p-4">
               <div className="flex items-start space-x-3">
@@ -528,7 +559,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             </div>
           )}
 
-          {/* Turn Indicator */}
           {currentTurn && (
             <TurnIndicator
               turn={currentTurn}
@@ -536,7 +566,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             />
           )}
 
-          {/* Not Your Turn Warning */}
           {!isUsersTurn && userTeam && (
             <div className="bg-orange-900 bg-opacity-20 border border-orange-700 rounded-lg p-4">
               <div className="flex items-start space-x-3">
@@ -551,7 +580,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             </div>
           )}
 
-          {/* Turn Order */}
           {turnHistory.length > 0 && (
             <TurnOrderDisplay
               turns={turnHistory}
@@ -559,7 +587,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             />
           )}
 
-          {/* Argument Input */}
           {userTeam && (
             <ArgumentInput
               onSubmit={handleSubmitArgument}
@@ -569,7 +596,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             />
           )}
 
-          {/* Arguments Display */}
           <div className="bg-gray-800 rounded-lg shadow-lg flex-1 flex flex-col overflow-hidden border border-gray-700">
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {debateArguments.length === 0 ? (

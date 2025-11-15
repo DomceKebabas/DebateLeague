@@ -6,55 +6,54 @@ const AuthContext = React.createContext(null);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('token');
-    }
-    return null;
+    // Initialize from localStorage on load
+    return localStorage.getItem('token');
   });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (token) {
-      api.auth.getCurrentUser()
-        .then(userData => {
+    const initAuth = async () => {
+      const savedToken = localStorage.getItem('token');
+      
+      if (savedToken) {
+        try {
+          // Verify token is still valid by fetching user
+          const userData = await api.auth.getCurrentUser();
           setUser(userData);
-        })
-        .catch(() => {
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem('token');
-          }
+          setToken(savedToken);
+        } catch (err) {
+          // Token is invalid, clear it
+          console.error('Token validation failed:', err);
+          localStorage.removeItem('token');
           setToken(null);
-        })
-        .finally(() => setLoading(false));
-    } else {
+          setUser(null);
+        }
+      }
+      
       setLoading(false);
-    }
-  }, [token]);
+    };
+
+    initAuth();
+  }, []); // Only run on mount
 
   const login = async (email, password) => {
     const response = await api.auth.login(email, password);
     setUser(response.user);
     setToken(response.token);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('token', response.token);
-    }
+    localStorage.setItem('token', response.token);
   };
 
   const register = async (username, email, password) => {
     const response = await api.auth.register(username, email, password);
     setUser(response.user);
     setToken(response.token);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('token', response.token);
-    }
+    localStorage.setItem('token', response.token);
   };
 
   const logout = () => {
     setUser(null);
     setToken(null);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('token');
-    }
+    localStorage.removeItem('token');
   };
 
   return (

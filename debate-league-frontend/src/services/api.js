@@ -10,6 +10,12 @@ const handleResponse = async (response) => {
     const error = await response.json().catch(() => ({ message: 'Request failed' }));
     throw new Error(error.message || 'Request failed');
   }
+  
+  // Handle 204 No Content
+  if (response.status === 204) {
+    return true;
+  }
+  
   return response.json();
 };
 
@@ -34,10 +40,28 @@ export const api = {
     },
     
     getCurrentUser: async () => {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        throw new Error('No token available');
+      }
+      
       const response = await fetch(`${API_BASE}/Auth/me`, {
-        headers: getAuthHeader()
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
       });
-      return handleResponse(response);
+      
+      if (!response.ok) {
+        // If 401, token is invalid
+        if (response.status === 401) {
+          localStorage.removeItem('token');
+          throw new Error('Token expired');
+        }
+        throw new Error('Failed to fetch user');
+      }
+      
+      return response.json();
     }
   },
 
@@ -148,7 +172,6 @@ export const api = {
       return handleResponse(response);
     },
 
-    // NEW: Get votes for a debate
     getVotes: async (debateId) => {
       const response = await fetch(`${API_BASE}/Debate/${debateId}/votes`, {
         headers: getAuthHeader()
@@ -194,10 +217,7 @@ export const api = {
         method: 'DELETE',
         headers: getAuthHeader()
       });
-      if (!response.ok) {
-        throw new Error('Failed to delete argument');
-      }
-      return true;
+      return handleResponse(response);
     }
   },
 
@@ -233,10 +253,7 @@ export const api = {
         method: 'DELETE',
         headers: getAuthHeader()
       });
-      if (!response.ok) {
-        throw new Error('Failed to delete message');
-      }
-      return true;
+      return handleResponse(response);
     }
   },
 
@@ -340,10 +357,7 @@ export const api = {
         method: 'DELETE',
         headers: getAuthHeader()
       });
-      if (!response.ok) {
-        throw new Error('Failed to revoke invitation');
-      }
-      return true;
+      return handleResponse(response);
     },
 
     inviteByUsername: async (groupId, username) => {

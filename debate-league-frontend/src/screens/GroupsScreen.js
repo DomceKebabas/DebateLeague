@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { MessageCircle, User, Users, LogOut, Star, Clock, Plus, UserPlus, Trophy, Hash } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { MessageCircle, User, Users, LogOut, Star, Clock, Plus, UserPlus, Trophy, Hash, RefreshCw } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
+import { signalRService } from '../services/signalRService';
 import { formatTimeRemaining } from '../utils/formatters';
 import InvitationModal from '../components/groups/InvitationModal';
 
@@ -16,19 +17,66 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
   const [selectedGroupForInvite, setSelectedGroupForInvite] = useState(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [newDebateTopic, setNewDebateTopic] = useState('');
-  const [debateDuration, setDebateDuration] = useState('1440'); // 24 hours default
+  const [debateDuration, setDebateDuration] = useState('1440');
   const [joinCode, setJoinCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const { user, logout } = useAuth();
+  const [refreshing, setRefreshing] = useState(false);
+  const { user, logout, token } = useAuth();
+  const autoRefreshInterval = useRef(null);
 
   useEffect(() => {
     loadGroups();
-  }, []);
+    
+    // Setup auto-refresh every 10 seconds
+    autoRefreshInterval.current = setInterval(() => {
+      loadGroups(true); // Silent refresh
+    }, 10000);
 
-  const loadGroups = async () => {
+    // Setup SignalR for real-time updates
+    if (token) {
+      setupSignalR();
+    }
+
+    return () => {
+      if (autoRefreshInterval.current) {
+        clearInterval(autoRefreshInterval.current);
+      }
+      cleanupSignalR();
+    };
+  }, [token]);
+
+  const setupSignalR = async () => {
     try {
-      setLoading(true);
+      if (!signalRService.isConnected()) {
+        await signalRService.connect(token);
+      }
+
+      // Listen for group membership changes
+      const unsubscribeUserJoined = signalRService.onUserJoined(() => {
+        console.log('User joined - refreshing groups');
+        loadGroups(true);
+      });
+
+      return () => {
+        unsubscribeUserJoined();
+      };
+    } catch (err) {
+      console.error('SignalR setup failed:', err);
+    }
+  };
+
+  const cleanupSignalR = async () => {
+    // Don't disconnect completely as we might use it in other screens
+  };
+
+  const loadGroups = async (silent = false) => {
+    try {
+      if (!silent) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
       setError(null);
       
       const allGroups = await api.groups.getAll();
@@ -60,7 +108,11 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
       setError(err.message || 'Failed to load groups');
       console.error('Failed to load groups:', err);
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      } else {
+        setRefreshing(false);
+      }
     }
   };
 
@@ -135,6 +187,10 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
     onSelectGroup(groupId);
   };
 
+  const handleManualRefresh = () => {
+    loadGroups(false);
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center">
@@ -156,6 +212,14 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
             <h1 className="text-2xl font-bold text-white">Debate League</h1>
           </div>
           <div className="flex items-center space-x-6">
+            <button
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              className="flex items-center space-x-2 bg-gray-700 px-4 py-2 rounded-lg hover:bg-gray-600 transition disabled:opacity-50"
+              title="Refresh groups"
+            >
+              <RefreshCw className={`w-5 h-5 text-gray-300 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
             <button
               onClick={() => onViewLeaderboard(null)}
               className="flex items-center space-x-2 bg-gray-700 px-4 py-2 rounded-lg hover:bg-gray-600 transition"
