@@ -1,70 +1,212 @@
-# Getting Started with Create React App
+# Debate League Frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Pilnai funkcionalus React frontend aplikacija debatų platformai su real-time funkcionalumu per SignalR.
 
-## Available Scripts
+## Funkcionalumas
 
-In the project directory, you can run:
+### 🔐 Autentifikacija
+- Registracija ir prisijungimas
+- JWT autentifikacija
+- Automatinis token valdymas
 
-### `npm start`
+### 👥 Grupių valdymas
+- Grupių kūrimas ir valdymas
+- Narių kvietimas pagal vartotojo vardą
+- Pakvietimo nuorodų generavimas
+- Prisijungimas prie grupių su pakvietimo kodu
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+### 🗳️ Debatų procesas
+- **Balsavimas**: Nariai balsuoja už arba prieš debato klausimą
+- **Komandų formavimas**: Automatinis komandų formavimas pagal balsus
+- **Vadovų pasirinkimas**: Atsitiktinis vadovo pasirinkimas su galimybe atsisakyti
+- **Eilės tvarka**: Automatinė eilės tvarka su timeout mechanizmu
+  - Vadovas: 2 valandos
+  - Nariai: 3 valandos
+- **Žodžių limitas**: 1000 žodžių komandai su real-time sekimu
+- **Real-time atnaujinimai**: SignalR integruotas realtime komunikacijai
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+### 🏆 Vertinimas ir reitingai
+- AI vertinimas pagal:
+  - Turinys/argumentai (2/5 svarba)
+  - Struktūra (1/5 svarba)
+  - Stilius (1/5 svarba)
+  - Teamwork (1/5 svarba)
+- Individualūs įvertinimai kiekvienam nariui
+- Grupės reitingas
+- Globalus reitingas
+- Detali statistika (laimėjimai, dalyvavimas, vidutinis įvertinimas)
 
-### `npm test`
+## Technologijos
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+- **React 19** - UI framework
+- **Axios** - HTTP klientas
+- **SignalR** - Real-time komunikacija
+- **Tailwind CSS** - Styling
+- **Lucide React** - Ikonos
 
-### `npm run build`
+## Spalvų schema
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+- **Pirminė spalva**: Žalia (#10b981)
+- **Antrinė spalva**: Geltona (#fbbf24)
+- Šviesūs background su gradientais
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Paleidimas
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+### Reikalavimai
+- Node.js 16+
+- npm arba yarn
+- Backend API veikiantis ant `http://localhost:5000`
 
-### `npm run eject`
+### Instaliacija
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+```bash
+# Įdiegti priklausomybes
+npm install
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+# Paleisti development serverį
+npm start
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+# Paleisti ant http://localhost:3000
+```
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+### Build
 
-## Learn More
+```bash
+# Sukurti production build
+npm run build
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+# Build bus sukurtas 'build' kataloge
+```
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+## Aplinkos kintamieji
 
-### Code Splitting
+Sukurkite `.env` failą root kataloge:
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+```env
+REACT_APP_API_URL=http://localhost:5000/api
+REACT_APP_HUB_URL=http://localhost:5000/chathub
+```
 
-### Analyzing the Bundle Size
+## Struktūra
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+```
+src/
+├── components/          # Reusable UI komponentai
+│   ├── AuthChecker.js
+│   ├── Avatar.js
+│   ├── Button.js
+│   ├── Card.js
+│   ├── Input.js
+│   ├── Loader.js
+│   ├── Modal.js
+│   └── Toast.js
+├── contexts/           # React Context providers
+│   └── AuthContext.js
+├── screens/           # Pagrindiniai ekranai
+│   ├── LoginScreen.js
+│   ├── GroupsScreen.js
+│   ├── DebateRoomScreen.js
+│   └── LeaderboardScreen.js
+├── services/          # API ir išoriniai servisai
+│   ├── api.js
+│   └── signalr.js
+├── utils/             # Helper funkcijos
+│   ├── constants.js
+│   └── helpers.js
+└── App.js            # Pagrindinis App komponentas
+```
 
-### Making a Progressive Web App
+## Naudojimas
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+### 1. Registracija/Prisijungimas
+- Atidarykite aplikaciją
+- Užsiregistruokite su el. paštu, slaptažodžiu ir asmens duomenimis
+- Arba prisijunkite su egzistuojančia paskyra
 
-### Advanced Configuration
+### 2. Grupių valdymas
+- Sukurkite naują grupę arba prisijunkite prie esamos
+- Pakvieskite narius:
+  - Pagal vartotojo vardą
+  - Sugeneruokite ir bendrinkite pakvietimo nuorodą
+  - Pasidalinkite pakvietimo kodu
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+### 3. Debatai
+1. **Balsavimas**: Kai atsiranda naujas debatas, balsuokite už arba prieš
+2. **Komandos**: Po balsavimo komandos formuojamos automatiškai
+3. **Argumentavimas**:
+   - Laukite savo eilės
+   - Pateikite argumentus savo komandai
+   - Stebėkite žodžių limitą
+4. **Rezultatai**: Po debato AI įvertins ir pateiks rezultatus
 
-### Deployment
+### 4. Reitingai
+- Peržiūrėkite grupės reitingą
+- Peržiūrėkite globalų reitingą
+- Stebėkite savo statistiką ir pažangą
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
+## Pagrindiniai komponentai
 
-### `npm run build` fails to minify
+### AuthContext
+Valdo autentifikaciją visoje aplikacijoje:
+- Login/Register funkcijos
+- Token valdymas
+- User state
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+### API Service
+Centralizuotas API komunikacijos sluoksnis:
+- Auth endpoints
+- Group endpoints
+- Debate endpoints
+- Team endpoints
+- Leaderboard endpoints
+
+### SignalR Service
+Real-time komunikacija:
+- Debato atnaujinimai
+- Naujų argumentų pranešimai
+- Eilės pasikeitimai
+- Komandų formavimas
+
+## Problemos sprendimas
+
+### Build klaidos
+```bash
+# Ištrinkite node_modules ir reinstall
+rm -rf node_modules package-lock.json
+npm install
+```
+
+### CORS klaidos
+Įsitikinkite, kad backend leidžia `http://localhost:3000` origin.
+
+### SignalR neveikia
+- Patikrinkite, ar backend veikia
+- Patikrinkite hub URL `.env` faile
+- Peržiūrėkite browser console dėl connection klaidų
+
+## Development
+
+### Styling
+- Naudokite Tailwind utility klases
+- Custom spalvos apibrėžtos `tailwind.config.js`
+- Global styles `index.css`
+
+### State valdymas
+- Local state su React useState
+- Global state su Context API
+- No external state management library
+
+### Code formatavimas
+Rekomenduojama naudoti Prettier:
+```bash
+npm install --save-dev prettier
+npx prettier --write "src/**/*.{js,jsx,json,css}"
+```
+
+## Licencija
+
+MIT
+
+## Kontaktai
+
+Problemos ar klausimai? Sukurkite issue GitHub repository.
