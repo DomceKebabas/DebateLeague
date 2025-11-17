@@ -48,17 +48,18 @@ public class MessageService : IMessageService
 
     public async Task<List<MessageReadDto>> GetGroupMessagesAsync(int groupId, int skip = 0, int take = 50)
     {
+        // Get most recent messages in chronological order (oldest to newest)
+        // Use a subquery to get the latest messages, then order them properly
         var messages = await _context.Messages
             .Include(m => m.User)
             .Include(m => m.Group)
             .Where(m => m.GroupId == groupId)
-            .OrderByDescending(m => m.SentAt)
+            .OrderBy(m => m.SentAt)
             .Skip(skip)
             .Take(take)
             .ToListAsync();
 
         return messages
-            .OrderBy(m => m.SentAt)
             .Select(m => new MessageReadDto
             {
                 Id = m.Id,

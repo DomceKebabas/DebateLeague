@@ -11,6 +11,7 @@ public class InvitationService : IInvitationService
     private readonly DebateDbContext _context;
     private readonly IGroupService _groupService;
     private const int EXPIRATION_DAYS = 7;
+    private static readonly Random _random = new Random();
 
     public InvitationService(DebateDbContext context, IGroupService groupService)
     {
@@ -152,8 +153,12 @@ public class InvitationService : IInvitationService
     private string GenerateInviteCode()
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        var random = new Random();
-        return new string(Enumerable.Repeat(chars, 8)
-            .Select(s => s[random.Next(s.Length)]).ToArray());
+        // Use 12 characters instead of 8 to reduce collision risk
+        // 36^12 = 4.7 x 10^18 possible combinations
+        lock (_random)
+        {
+            return new string(Enumerable.Repeat(chars, 12)
+                .Select(s => s[_random.Next(s.Length)]).ToArray());
+        }
     }
 }
