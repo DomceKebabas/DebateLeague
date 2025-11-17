@@ -55,7 +55,7 @@ Pilnai funkcionalus React frontend aplikacija debatų platformai su real-time fu
 ### Reikalavimai
 - Node.js 16+
 - npm arba yarn
-- Backend API veikiantis ant `http://localhost:5000`
+- Backend API veikiantis ant `http://localhost:5024`
 
 ### Instaliacija
 
@@ -83,8 +83,8 @@ npm run build
 Sukurkite `.env` failą root kataloge:
 
 ```env
-REACT_APP_API_URL=http://localhost:5000/api
-REACT_APP_HUB_URL=http://localhost:5000/chathub
+REACT_APP_API_URL=http://localhost:5024/api
+REACT_APP_HUB_URL=http://localhost:5024/chathub
 ```
 
 ## Struktūra
