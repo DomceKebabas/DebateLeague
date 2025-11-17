@@ -285,6 +285,9 @@ namespace DebateLeague.Application.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DebateRoundId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("GroupId")
                         .HasColumnType("INTEGER");
 
@@ -296,6 +299,8 @@ namespace DebateLeague.Application.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DebateRoundId");
 
                     b.HasIndex("GroupId");
 
@@ -627,6 +632,11 @@ namespace DebateLeague.Application.Migrations
 
             modelBuilder.Entity("DebateLeague.Domain.Entities.Message", b =>
                 {
+                    b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
+                        .WithMany()
+                        .HasForeignKey("DebateRoundId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("DebateLeague.Domain.Entities.Group", "Group")
                         .WithMany("Messages")
                         .HasForeignKey("GroupId")
@@ -638,6 +648,8 @@ namespace DebateLeague.Application.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("DebateRound");
 
                     b.Navigation("Group");
 
