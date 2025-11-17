@@ -38,10 +38,18 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const messageHandledRef = useRef(new Set());
   const voteCheckedRef = useRef(null);
   const currentDebateIdRef = useRef(null);
+  const debateRef = useRef(null);
+  const refreshTeamsRef = useRef(null);
 
   // Use custom hooks
   const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
   const { currentTurn, turnHistory, isUsersTurn, completeTurn, refresh: refreshTurns } = useTurn(debate?.id, user?.id);
+
+  // Keep refs updated with latest values
+  useEffect(() => {
+    debateRef.current = debate;
+    refreshTeamsRef.current = refreshTeams;
+  }, [debate, refreshTeams]);
 
   // Reset vote check when debate changes
   useEffect(() => {
@@ -192,10 +200,13 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
           isSystem: true,
           timestamp: new Date()
         }]);
-        
-        setTimeout(() => {
-          refreshTeams();
-        }, 1000);
+
+        // Use refs to access latest values (avoid stale closure)
+        if (debateRef.current?.id && refreshTeamsRef.current) {
+          setTimeout(() => {
+            refreshTeamsRef.current();
+          }, 1000);
+        }
       });
 
       const unsubscribeTyping = signalRService.onTyping((username, isTyping) => {
