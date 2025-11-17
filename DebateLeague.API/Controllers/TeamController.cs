@@ -82,6 +82,21 @@ public class TeamController : ControllerBase
 
         return Ok(new { message = "Word usage updated" });
     }
+    
+    [HttpGet("debate/{debateId}/can-create")]
+    [Authorize]
+    public async Task<IActionResult> CanCreateTeams(int debateId)
+    {
+        try
+        {
+            var (canCreate, message) = await _teamService.CanCreateTeamsAsync(debateId);
+            return Ok(new { canCreate, message });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { canCreate = false, message = ex.Message });
+        }
+    }
 }
 
 public class WordUsageUpdate

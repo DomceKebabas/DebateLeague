@@ -1,6 +1,7 @@
 using System.Text;
 using DebateApp.Interfaces;
 using DebateLeague.API.Hubs;
+using DebateLeague.API.Services;
 using DebateLeague.Application.Data;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Application.Services;
@@ -119,6 +120,8 @@ builder.Services.AddScoped<ITurnService, TurnService>();
 builder.Services.AddScoped<IInvitationService, InvitationService>();
 builder.Services.AddScoped<ILeaderboardService, LeaderboardService>();
 builder.Services.AddScoped<IAIService, AIService>();
+
+builder.Services.AddHostedService<DebateEvaluationBackgroundService>();
 
 var app = builder.Build();
 
