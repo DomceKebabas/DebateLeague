@@ -227,26 +227,38 @@ export const api = {
       });
       return handleResponse(response);
     },
-    
+
+    getByDebate: async (debateRoundId, skip = 0, take = 50) => {
+      const response = await fetch(`${API_BASE}/Message/debate/${debateRoundId}?skip=${skip}&take=${take}`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+
     getById: async (id) => {
       const response = await fetch(`${API_BASE}/Message/${id}`, {
         headers: getAuthHeader()
       });
       return handleResponse(response);
     },
-    
-    create: async (groupId, content) => {
+
+    create: async (groupId, content, debateRoundId = null) => {
+      const payload = { groupId, content };
+      if (debateRoundId) {
+        payload.debateRoundId = debateRoundId;
+      }
+
       const response = await fetch(`${API_BASE}/Message`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...getAuthHeader()
         },
-        body: JSON.stringify({ groupId, content })
+        body: JSON.stringify(payload)
       });
       return handleResponse(response);
     },
-    
+
     delete: async (id) => {
       const response = await fetch(`${API_BASE}/Message/${id}`, {
         method: 'DELETE',
