@@ -10,6 +10,12 @@ const handleResponse = async (response) => {
     const error = await response.json().catch(() => ({ message: 'Request failed' }));
     throw new Error(error.message || 'Request failed');
   }
+  
+  // FIXED: Handle 204 No Content
+  if (response.status === 204) {
+    return null;
+  }
+  
   return response.json();
 };
 
@@ -27,6 +33,8 @@ export const teamService = {
     const response = await fetch(`${API_BASE}/Team/debate/${debateId}/my-team`, {
       headers: getAuthHeader()
     });
+    // FIXED: This can return 404 if user hasn't voted or teams not created yet
+    // The hook will handle this gracefully
     return handleResponse(response);
   },
 

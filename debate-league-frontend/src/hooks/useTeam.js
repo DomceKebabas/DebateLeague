@@ -23,7 +23,9 @@ export const useTeam = (debateId, userId) => {
       const data = await teamService.getDebateTeams(debateId);
       setTeams(data);
     } catch (err) {
-      setError(err.message);
+      // FIXED: Don't set error for empty teams, just log it
+      console.log('No teams found yet:', err.message);
+      setTeams([]);
     } finally {
       setLoading(false);
     }
@@ -34,7 +36,9 @@ export const useTeam = (debateId, userId) => {
       const data = await teamService.getUserTeam(debateId);
       setUserTeam(data);
     } catch (err) {
-      console.error('Failed to load user team:', err);
+      // FIXED: 404 is expected if user hasn't voted yet or teams not created
+      console.log('User team not found yet:', err.message);
+      setUserTeam(null);
     }
   };
 

@@ -15,7 +15,7 @@ import EvaluationDisplay from '../components/evaluation/EvaluationDisplay';
 
 export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard }) {
   const [debate, setDebate] = useState(null);
-  const [phase, setPhase] = useState(null); // Will be determined by loadDebate
+  const [phase, setPhase] = useState(null);
   const [vote, setVote] = useState(null);
   const [hasVoted, setHasVoted] = useState(false);
   const [debateArguments, setDebateArguments] = useState([]);
@@ -32,11 +32,23 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const messageHandledRef = useRef(new Set());
-  const voteCheckedRef = useRef(false);
+  const voteCheckedRef = useRef(null); // FIXED: Store debateId instead of boolean
+  const currentDebateIdRef = useRef(null); // Track current debate
 
   // Use custom hooks
   const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
   const { currentTurn, turnHistory, isUsersTurn, completeTurn, refresh: refreshTurns } = useTurn(debate?.id, user?.id);
+
+  // FIXED: Reset vote check when debate changes
+  useEffect(() => {
+    if (debate?.id && currentDebateIdRef.current !== debate.id) {
+      console.log('Debate changed, resetting vote check');
+      currentDebateIdRef.current = debate.id;
+      voteCheckedRef.current = null;
+      setHasVoted(false);
+      setVote(null);
+    }
+  }, [debate?.id]);
 
   useEffect(() => {
     initializeRoom();
@@ -148,7 +160,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
           timestamp: new Date()
         }]);
         
-        // Refresh teams after someone votes
         setTimeout(() => {
           refreshTeams();
         }, 1000);
@@ -206,10 +217,12 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setDebate(debateData);
       await loadArguments(debateData.id);
       
-      // Check debate status and determine phase
+      // FIXED: Check if we already checked votes for THIS debate
       if (debateData.status === 'Active') {
-        // Check if user has voted
-        if (!voteCheckedRef.current) {
+        if (voteCheckedRef.current !== debateData.id) {
+          // Mark as checked IMMEDIATELY to prevent race conditions
+          voteCheckedRef.current = debateData.id;
+          
           try {
             const votes = await api.debates.getVotes(debateData.id);
             const userVote = votes.find(v => v.userId === user.id);
@@ -219,8 +232,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
               setHasVoted(true);
               setVote(userVote.isPro);
               setPhase('debating');
-              
-              // Load teams if they exist
               await refreshTeams();
             } else {
               console.log('User has not voted yet');
@@ -228,16 +239,17 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
               setVote(null);
               setPhase('voting');
             }
-            
-            voteCheckedRef.current = true;
           } catch (err) {
             console.error('Error checking votes:', err);
+            // Reset on error so it can be retried
+            voteCheckedRef.current = null;
             setPhase('voting');
           }
         } else {
-          // Already checked, use current state
+          // Already checked this debate, use current state
           if (hasVoted) {
             setPhase('debating');
+            await refreshTeams();
           } else {
             setPhase('voting');
           }
@@ -289,28 +301,43 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   };
 
   const handleVote = async (isPro) => {
-    if (!debate || hasVoted) return;
+    if (!debate || hasVoted) {
+      console.log('Vote prevented: already voted or no debate');
+      return;
+    }
     
     try {
-      setVote(isPro);
+      // FIXED: Set state IMMEDIATELY to prevent double clicks
       setHasVoted(true);
+      setVote(isPro);
       
       await api.debates.vote(debate.id, isPro);
+      
+      console.log('Vote successful');
       
       if (signalRService.isConnected()) {
         await signalRService.notifyNewVote(groupId, debate.id, isPro);
       }
       
-      // Wait a bit then switch to debating phase
       setTimeout(async () => {
         setPhase('debating');
         await refreshTeams();
       }, 1000);
     } catch (err) {
       console.error('Vote error:', err);
-      alert('Failed to vote: ' + err.message);
-      setVote(null);
-      setHasVoted(false);
+      
+      // FIXED: Better error handling
+      if (err.message.includes('already voted')) {
+        // Keep voted state if already voted
+        alert('You have already voted for this debate.');
+        setPhase('debating');
+        await refreshTeams();
+      } else {
+        // Only reset on other errors
+        alert('Failed to vote: ' + err.message);
+        setVote(null);
+        setHasVoted(false);
+      }
     }
   };
 
