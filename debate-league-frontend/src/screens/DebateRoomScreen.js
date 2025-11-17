@@ -98,6 +98,15 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     signalRService.onDebateCompleted(() => {
       loadData();
     });
+
+    // Handle user connection events (prevents console warnings)
+    signalRService.onUserConnected((userName) => {
+      console.log(`User connected: ${userName}`);
+    });
+
+    signalRService.onUserDisconnected((userName) => {
+      console.log(`User disconnected: ${userName}`);
+    });
   };
 
   const loadData = async () => {
@@ -152,7 +161,13 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       const team = await teamService.getMyTeam(debateId || debate.id);
       setMyTeam(team);
     } catch (err) {
-      console.error('Failed to load my team:', err);
+      // 404 is expected when teams haven't been created yet
+      if (err.response?.status === 404) {
+        console.log('No team assigned yet (teams not created)');
+        setMyTeam(null);
+      } else {
+        console.error('Failed to load my team:', err);
+      }
     }
   };
 
@@ -170,7 +185,13 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       const turn = await turnService.getCurrentTurn(debateId || debate.id);
       setCurrentTurn(turn);
     } catch (err) {
-      console.error('Failed to load current turn:', err);
+      // 404 is expected when turns haven't been initialized yet
+      if (err.response?.status === 404) {
+        console.log('No active turn yet (debate not started)');
+        setCurrentTurn(null);
+      } else {
+        console.error('Failed to load current turn:', err);
+      }
     }
   };
 
