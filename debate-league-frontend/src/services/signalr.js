@@ -58,9 +58,12 @@ class SignalRService {
   }
 
   on(event, callback) {
+    // Store the listener even if connection doesn't exist yet
+    this.listeners.set(event, callback);
+
+    // If connection exists, register immediately
     if (this.connection) {
       this.connection.on(event, callback);
-      this.listeners.set(event, callback);
     }
   }
 
@@ -126,14 +129,6 @@ class SignalRService {
 
   onMessageReceived(callback) {
     this.on('MessageReceived', callback);
-  }
-
-  onUserConnected(callback) {
-    this.on('userConnected', callback);
-  }
-
-  onUserDisconnected(callback) {
-    this.on('userDisconnected', callback);
   }
 }
 
