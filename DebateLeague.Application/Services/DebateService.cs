@@ -87,9 +87,6 @@ public class DebateService : IDebateService
         if (endDate <= startDate)
             return null; // Invalid: end date must be after start date
 
-        // Log for debugging
-        Console.WriteLine($"Creating debate - Now: {now}, Start: {startDate}, End: {endDate}");
-
         // Determine status based on dates with 5-second grace period for timing issues
         DebateStatus status;
         var gracePeriod = TimeSpan.FromSeconds(5);
@@ -97,17 +94,14 @@ public class DebateService : IDebateService
         if (startDate <= now.Add(gracePeriod) && endDate > now)
         {
             status = DebateStatus.Active;
-            Console.WriteLine("Status set to Active");
         }
         else if (startDate > now.Add(gracePeriod))
         {
             status = DebateStatus.Upcoming;
-            Console.WriteLine("Status set to Upcoming");
         }
         else
         {
             status = DebateStatus.Closed;
-            Console.WriteLine("Status set to Closed");
         }
 
         var debate = new DebateRound
@@ -122,8 +116,6 @@ public class DebateService : IDebateService
 
         _context.DebateRounds.Add(debate);
         await _context.SaveChangesAsync();
-
-        Console.WriteLine($"Debate created with ID: {debate.Id}, Status: {debate.Status}");
 
         return new DebateRoundReadDto
         {
