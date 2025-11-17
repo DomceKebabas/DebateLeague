@@ -4,6 +4,7 @@ using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DebateLeague.Application.Services;
 
@@ -11,11 +12,13 @@ public class ArgumentService : IArgumentService
 {
     private readonly DebateDbContext _context;
     private readonly ITurnService _turnService;
+    private readonly IServiceScopeFactory _scopeFactory;
 
-    public ArgumentService(DebateDbContext context, ITurnService turnService)
+    public ArgumentService(DebateDbContext context, ITurnService turnService, IServiceScopeFactory scopeFactory)
     {
         _context = context;
         _turnService = turnService;
+        _scopeFactory = scopeFactory;
     }
 
     // Helper method to count words
@@ -87,29 +90,28 @@ public class ArgumentService : IArgumentService
         }
 
         // Check if all members have submitted (trigger auto-evaluation)
-        // Note: This is a fire-and-forget task. Errors are logged but not propagated.
-        // For production, consider using a background job queue (Hangfire, etc.)
+        // FIXED: Use IServiceScopeFactory to create a new scope with its own DbContext
+        // This prevents ObjectDisposedException when the HTTP request completes
         _ = Task.Run(async () =>
         {
             try
             {
-                var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId);
+                using var scope = _scopeFactory.CreateScope();
+                var scopedContext = scope.ServiceProvider.GetRequiredService<DebateDbContext>();
+
+                var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId, scopedContext);
                 if (allSubmitted)
                 {
                     Console.WriteLine($"All members submitted for debate {dto.DebateRoundId} - triggering evaluation");
 
-                    var debateToEval = await _context.DebateRounds.FindAsync(dto.DebateRoundId);
+                    var debateToEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
                     if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
                     {
                         debateToEval.Status = DebateStatus.Evaluated;
-                        await _context.SaveChangesAsync();
+                        await scopedContext.SaveChangesAsync();
                         Console.WriteLine($"Debate {dto.DebateRoundId} marked for evaluation");
                     }
                 }
-            }
-            catch (ObjectDisposedException ex)
-            {
-                Console.WriteLine($"Auto-evaluation check failed - DbContext disposed: {ex.Message}");
             }
             catch (Exception ex)
             {
@@ -133,22 +135,25 @@ public class ArgumentService : IArgumentService
         };
     }
 
-    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId)
+    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId, DebateDbContext? context = null)
     {
-        var teams = await _context.Teams
+        // Use provided context or fall back to instance context
+        var dbContext = context ?? _context;
+
+        var teams = await dbContext.Teams
             .Include(t => t.Members)
             .Where(t => t.DebateRoundId == debateId)
             .ToListAsync();
-        
+
         if (!teams.Any()) return false;
-        
+
         var totalMembers = teams.SelectMany(t => t.Members).Count();
-        var submittedCount = await _context.Arguments
+        var submittedCount = await dbContext.Arguments
             .Where(a => a.DebateRoundId == debateId && !a.IsAI)
             .Select(a => a.UserId)
             .Distinct()
             .CountAsync();
-        
+
         return submittedCount >= totalMembers;
     }
 
