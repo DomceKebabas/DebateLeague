@@ -35,7 +35,10 @@ public class TurnService : ITurnService
             throw new InvalidOperationException("There can only be 2 teams");
         
         var proTeam = teams.First(t => t.IsPro);
-        var firstMember = proTeam.Members.First(m => m.IsLeader);
+        var firstMember = proTeam.Members.FirstOrDefault(m => m.IsLeader);
+
+        if (firstMember == null)
+            throw new InvalidOperationException("Pro team must have a leader to start the debate");
 
         var firstTurn = new Turn
         {
@@ -136,25 +139,28 @@ public class TurnService : ITurnService
             .Where(t => t.DebateRoundId == debateId)
             .OrderByDescending(t => t.TurnNumber)
             .FirstOrDefaultAsync();
-        
+
         if (lastTurn == null)
             return null;
-        
+
+        // Fetch all completed/skipped turns upfront to avoid N+1 query problem
+        var completedTurnMemberIds = await _context.Turns
+            .Where(t => t.DebateRoundId == debateId && (t.IsCompleted || t.IsSkipped))
+            .Select(t => t.TeamMemberId)
+            .ToListAsync();
+
         var currentTeamIsPro = lastTurn.TeamMember.Team.IsPro;
         var nextTeam = await _context.Teams
             .Include(t => t.Members.OrderBy(m => m.TurnOrder))
             .ThenInclude(m => m.User)
             .Where(t => t.DebateRoundId == debateId && t.IsPro != currentTeamIsPro)
             .FirstOrDefaultAsync();
-        
+
         if (nextTeam == null)
             return null;
-        
+
         var nextMember = nextTeam.Members
-            .FirstOrDefault(m => !_context.Turns.Any(t => 
-                t.TeamMemberId == m.Id && 
-                t.DebateRoundId == debateId && 
-                (t.IsCompleted || t.IsSkipped)));
+            .FirstOrDefault(m => !completedTurnMemberIds.Contains(m.Id));
 
         if (nextMember == null)
         {
@@ -166,10 +172,7 @@ public class TurnService : ITurnService
                 .FirstOrDefaultAsync();
 
             nextMember = otherTeam?.Members
-                .FirstOrDefault(m => !_context.Turns.Any(t => 
-                    t.TeamMemberId == m.Id && 
-                    t.DebateRoundId == debateId && 
-                    (t.IsCompleted || t.IsSkipped)));
+                .FirstOrDefault(m => !completedTurnMemberIds.Contains(m.Id));
 
             if (nextMember == null)
                 return null; // All members have responded - debate complete

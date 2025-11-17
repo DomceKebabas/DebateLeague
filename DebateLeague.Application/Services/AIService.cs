@@ -16,6 +16,7 @@ public class AIService : IAIService
     private readonly ILeaderboardService _leaderboardService;
     private readonly ChatClient _chatClient;
     private readonly bool _aiEnabled;
+    private static readonly Random _random = new Random();
     
     public AIService(
         DebateDbContext context, 
@@ -69,7 +70,19 @@ public class AIService : IAIService
 
         // Call OpenAI
         var response = await _chatClient.CompleteChatAsync(prompt);
+
+        // Validate response structure
+        if (response?.Value?.Content == null || response.Value.Content.Count == 0)
+        {
+            throw new InvalidOperationException("OpenAI returned invalid or empty response");
+        }
+
         var content = response.Value.Content[0].Text;
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            throw new InvalidOperationException("OpenAI returned empty content");
+        }
 
         // Parse response (expecting JSON format)
         var evaluation = ParseEvaluationResponse(content);
@@ -348,9 +361,15 @@ public class AIService : IAIService
     }
     private AIResultReadDto CreateMockEvaluation(int debateRoundId)
     {
+        int mockId;
+        lock (_random)
+        {
+            mockId = _random.Next(1, 1000);
+        }
+
         return new AIResultReadDto
         {
-            Id = new Random().Next(1, 1000),
+            Id = mockId,
             DebateRoundId = debateRoundId,
             ProScore = 650,
             ConScore = 550,
