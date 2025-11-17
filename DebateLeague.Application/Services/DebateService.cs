@@ -66,30 +66,40 @@ public class DebateService : IDebateService
 
     public async Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto)
     {
-        var group = await _context.Groups.FindAsync(int.Parse(dto.GroupId));
+        // Validate GroupId format
+        if (!int.TryParse(dto.GroupId, out int groupId))
+            return null;
+
+        var group = await _context.Groups.FindAsync(groupId);
         if (group == null)
             return null;
 
         // Ensure dates are in UTC
         var now = DateTime.UtcNow;
-        var startDate = dto.StartDate.Kind == DateTimeKind.Utc 
-            ? dto.StartDate 
+        var startDate = dto.StartDate.Kind == DateTimeKind.Utc
+            ? dto.StartDate
             : dto.StartDate.ToUniversalTime();
-        var endDate = dto.EndDate.Kind == DateTimeKind.Utc 
-            ? dto.EndDate 
+        var endDate = dto.EndDate.Kind == DateTimeKind.Utc
+            ? dto.EndDate
             : dto.EndDate.ToUniversalTime();
-        
+
+        // Validate date range
+        if (endDate <= startDate)
+            return null; // Invalid: end date must be after start date
+
         // Log for debugging
         Console.WriteLine($"Creating debate - Now: {now}, Start: {startDate}, End: {endDate}");
-        
-        // Determine status based on dates
+
+        // Determine status based on dates with 5-second grace period for timing issues
         DebateStatus status;
-        if (startDate <= now && endDate > now)
+        var gracePeriod = TimeSpan.FromSeconds(5);
+
+        if (startDate <= now.Add(gracePeriod) && endDate > now)
         {
             status = DebateStatus.Active;
             Console.WriteLine("Status set to Active");
         }
-        else if (startDate > now)
+        else if (startDate > now.Add(gracePeriod))
         {
             status = DebateStatus.Upcoming;
             Console.WriteLine("Status set to Upcoming");
@@ -106,7 +116,7 @@ public class DebateService : IDebateService
             StartDate = startDate,
             EndDate = endDate,
             Status = status,
-            GroupId = int.Parse(dto.GroupId),
+            GroupId = groupId,
             Result = string.Empty
         };
 
@@ -127,13 +137,17 @@ public class DebateService : IDebateService
         };
     }
 
-    public async Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto)
+    public async Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto, string? userId = null)
     {
         var debate = await _context.DebateRounds
             .Include(d => d.Group)
             .FirstOrDefaultAsync(d => d.Id == id);
 
         if (debate == null)
+            return null;
+
+        // Authorization: Only the group owner can update the debate
+        if (userId != null && debate.Group.OwnerId != userId)
             return null;
 
         if (!string.IsNullOrEmpty(dto.Topic))
@@ -157,11 +171,17 @@ public class DebateService : IDebateService
         };
     }
 
-    public async Task<bool> DeleteDebateAsync(int id)
+    public async Task<bool> DeleteDebateAsync(int id, string? userId = null)
     {
-        var debate = await _context.DebateRounds.FindAsync(id);
-        
+        var debate = await _context.DebateRounds
+            .Include(d => d.Group)
+            .FirstOrDefaultAsync(d => d.Id == id);
+
         if (debate == null)
+            return false;
+
+        // Authorization: Only the group owner can delete the debate
+        if (userId != null && debate.Group.OwnerId != userId)
             return false;
 
         _context.DebateRounds.Remove(debate);

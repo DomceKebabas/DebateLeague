@@ -92,7 +92,7 @@ public class GroupService : IGroupService
         };
     }
 
-    public async Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto)
+    public async Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto, string? userId = null)
     {
         var group = await _context.Groups
             .Include(g => g.Owner)
@@ -100,6 +100,10 @@ public class GroupService : IGroupService
             .FirstOrDefaultAsync(g => g.Id == id);
 
         if (group == null)
+            return null;
+
+        // Authorization: Only the owner can update the group
+        if (userId != null && group.OwnerId != userId)
             return null;
 
         if (!string.IsNullOrEmpty(dto.Name))
@@ -118,11 +122,15 @@ public class GroupService : IGroupService
         };
     }
 
-    public async Task<bool> DeleteGroupAsync(int id)
+    public async Task<bool> DeleteGroupAsync(int id, string? userId = null)
     {
         var group = await _context.Groups.FindAsync(id);
-        
+
         if (group == null)
+            return false;
+
+        // Authorization: Only the owner can delete the group
+        if (userId != null && group.OwnerId != userId)
             return false;
 
         _context.Groups.Remove(group);

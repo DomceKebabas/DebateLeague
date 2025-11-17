@@ -72,9 +72,9 @@ public class ArgumentService : IArgumentService
         };
 
         _context.Arguments.Add(argument);
-        
-        // Update word usage
-        teamMember.WordsUsed = wordCount;
+
+        // Update word usage - accumulate instead of overwrite
+        teamMember.WordsUsed += wordCount;
         team.TotalWordsUsed += wordCount;
         
         await _context.SaveChangesAsync();
@@ -87,6 +87,8 @@ public class ArgumentService : IArgumentService
         }
 
         // Check if all members have submitted (trigger auto-evaluation)
+        // Note: This is a fire-and-forget task. Errors are logged but not propagated.
+        // For production, consider using a background job queue (Hangfire, etc.)
         _ = Task.Run(async () =>
         {
             try
@@ -95,7 +97,7 @@ public class ArgumentService : IArgumentService
                 if (allSubmitted)
                 {
                     Console.WriteLine($"All members submitted for debate {dto.DebateRoundId} - triggering evaluation");
-                    
+
                     var debateToEval = await _context.DebateRounds.FindAsync(dto.DebateRoundId);
                     if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
                     {
@@ -105,9 +107,14 @@ public class ArgumentService : IArgumentService
                     }
                 }
             }
+            catch (ObjectDisposedException ex)
+            {
+                Console.WriteLine($"Auto-evaluation check failed - DbContext disposed: {ex.Message}");
+            }
             catch (Exception ex)
             {
-                Console.WriteLine($"Auto-evaluation check failed: {ex.Message}");
+                Console.WriteLine($"Auto-evaluation check failed: {ex.GetType().Name} - {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
             }
         });
 
