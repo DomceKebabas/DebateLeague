@@ -144,56 +144,121 @@ public class LeaderboardService : ILeaderboardService
         }
     }
 
-    public async Task UpdateUserStatsAfterDebateAsync(int debateId)
+public async Task UpdateUserStatsAfterDebateAsync(int debateId)
+{
+    Console.WriteLine($"========== Updating leaderboard for debate {debateId} ==========");
+    
+    // Get debate result
+    var result = await _context.AIResults
+        .FirstOrDefaultAsync(r => r.DebateRoundId == debateId);
+
+    if (result == null)
     {
-        // Get debate result
-        var result = await _context.AIResults
-            .FirstOrDefaultAsync(r => r.DebateRoundId == debateId);
-
-        if (result == null)
-            return;
-
-        // Get teams
-        var teams = await _context.Teams
-            .Include(t => t.Members)
-            .Where(t => t.DebateRoundId == debateId)
-            .ToListAsync();
-
-        var proTeam = teams.FirstOrDefault(t => t.IsPro);
-        var conTeam = teams.FirstOrDefault(t => !t.IsPro);
-
-        if (proTeam == null || conTeam == null)
-            return;
-
-        // Determine winning team
-        var proWon = result.ProScore > result.ConScore;
-        var winningTeam = proWon ? proTeam : conTeam;
-        var losingTeam = proWon ? conTeam : proTeam;
-
-        // Update stats for winners
-        foreach (var member in winningTeam.Members)
-        {
-            var user = await _context.Users.FindAsync(member.UserId);
-            if (user != null)
-            {
-                user.Wins += 1;
-                user.TotalDebates += 1;
-            }
-        }
-
-        // Update stats for losers
-        foreach (var member in losingTeam.Members)
-        {
-            var user = await _context.Users.FindAsync(member.UserId);
-            if (user != null)
-            {
-                user.Losses += 1;
-                user.TotalDebates += 1;
-            }
-        }
-
-        await _context.SaveChangesAsync();
+        Console.WriteLine($"❌ No AI result found for debate {debateId}");
+        return;
     }
+
+    Console.WriteLine($"✅ Found result - PRO: {result.ProScore}, CON: {result.ConScore}");
+
+    // Get teams
+    var teams = await _context.Teams
+        .Include(t => t.Members)
+        .ThenInclude(m => m.User)
+        .Where(t => t.DebateRoundId == debateId)
+        .ToListAsync();
+
+    if (teams.Count != 2)
+    {
+        Console.WriteLine($"❌ Expected 2 teams, found {teams.Count}");
+        return;
+    }
+
+    var proTeam = teams.FirstOrDefault(t => t.IsPro);
+    var conTeam = teams.FirstOrDefault(t => !t.IsPro);
+
+    // Determine winner
+    var proWon = result.ProScore > result.ConScore;
+    var conWon = result.ConScore > result.ProScore;
+    var tie = result.ProScore == result.ConScore;
+
+    Console.WriteLine($"Winner: {(proWon ? "PRO" : conWon ? "CON" : "TIE")}");
+
+    // Get individual evaluations
+    var individualEvaluations = await _context.IndividualEvaluations
+        .Where(e => e.DebateRoundId == debateId)
+        .ToListAsync();
+
+    Console.WriteLine($"✅ Found {individualEvaluations.Count} individual evaluations");
+
+    // Update PRO team members
+    foreach (var member in proTeam.Members)
+    {
+        var user = await _context.Users.FindAsync(member.UserId);
+        if (user == null)
+        {
+            Console.WriteLine($"⚠️ User {member.UserId} not found");
+            continue;
+        }
+
+        // Add individual points
+        var evaluation = individualEvaluations.FirstOrDefault(e => e.UserId == member.UserId);
+        if (evaluation != null)
+        {
+            user.TotalScore += evaluation.TotalScore;
+            Console.WriteLine($"✅ {user.Username} (PRO): +{evaluation.TotalScore} points (Total: {user.TotalScore})");
+        }
+
+        // Update win/loss/tie
+        if (proWon)
+        {
+            user.Wins += 1;
+            Console.WriteLine($"   W: {user.Wins}");
+        }
+        else if (conWon)
+        {
+            user.Losses += 1;
+            Console.WriteLine($"   L: {user.Losses}");
+        }
+
+        user.TotalDebates += 1;
+    }
+
+    // Update CON team members
+    foreach (var member in conTeam.Members)
+    {
+        var user = await _context.Users.FindAsync(member.UserId);
+        if (user == null)
+        {
+            Console.WriteLine($"⚠️ User {member.UserId} not found");
+            continue;
+        }
+
+        // Add individual points
+        var evaluation = individualEvaluations.FirstOrDefault(e => e.UserId == member.UserId);
+        if (evaluation != null)
+        {
+            user.TotalScore += evaluation.TotalScore;
+            Console.WriteLine($"✅ {user.Username} (CON): +{evaluation.TotalScore} points (Total: {user.TotalScore})");
+        }
+
+        // Update win/loss/tie
+        if (conWon)
+        {
+            user.Wins += 1;
+            Console.WriteLine($"   W: {user.Wins}");
+        }
+        else if (proWon)
+        {
+            user.Losses += 1;
+            Console.WriteLine($"   L: {user.Losses}");
+        }
+
+        user.TotalDebates += 1;
+    }
+
+    await _context.SaveChangesAsync();
+    Console.WriteLine($"========== Leaderboard updated for {proTeam.Members.Count + conTeam.Members.Count} users ==========");
+}
 
     private async Task<int> CountWinsInGroupAsync(string userId, List<int> debateIds)
     {

@@ -61,18 +61,17 @@ public class GroupService : IGroupService
         if (owner == null)
             return null;
 
-        // FIXED: Explicitly set CreatedAt
         var group = new Group
         {
             Name = dto.Name,
             OwnerId = dto.OwnerId,
             CreatedAt = DateTime.UtcNow
         };
-        
+    
         _context.Groups.Add(group);
         await _context.SaveChangesAsync();
-        
-        // FIXED: Automatically add owner as member with proper timestamp
+    
+        // PATAISYTA: Pridėti owner kaip member su teisingu laiku
         var membership = new GroupMember
         {
             GroupId = group.Id,

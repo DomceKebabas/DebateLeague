@@ -27,6 +27,11 @@ public class TeamService : ITeamService
         if (existingTeams.Any())
             return await GetDebateTeamsAsync(debateId);
 
+        // Validate team creation requirements
+        var (canCreate, message) = await CanCreateTeamsAsync(debateId);
+        if (!canCreate)
+            throw new InvalidOperationException(message);
+
         // Get all votes for this debate
         var votes = await _context.Votes
             .Include(v => v.User)
@@ -48,7 +53,7 @@ public class TeamService : ITeamService
             WordLimit = TEAM_WORD_LIMIT
         };
         _context.Teams.Add(proTeam);
-        await _context.SaveChangesAsync(); // Save to get ID
+        await _context.SaveChangesAsync();
 
         // Create CON team
         var conTeam = new Team
@@ -58,7 +63,7 @@ public class TeamService : ITeamService
             WordLimit = TEAM_WORD_LIMIT
         };
         _context.Teams.Add(conTeam);
-        await _context.SaveChangesAsync(); // Save to get ID
+        await _context.SaveChangesAsync();
 
         // Add PRO members
         await AddTeamMembersAsync(proTeam.Id, proVoters);
@@ -135,23 +140,44 @@ public class TeamService : ITeamService
     public async Task<bool> DeclineLeadershipAsync(int teamId, string userId)
     {
         var currentLeader = await _context.TeamMembers
+            .Include(m => m.Team)
+            .ThenInclude(t => t.Members)
             .FirstOrDefaultAsync(m => m.TeamId == teamId && m.UserId == userId && m.IsLeader);
-        
+    
         if (currentLeader == null)
+        {
+            Console.WriteLine($"User {userId} is not the leader of team {teamId}");
             return false;
-        
-        var nextLeader = await  _context.TeamMembers
+        }
+    
+        // Check if this is the only member
+        var teamMemberCount = currentLeader.Team.Members.Count;
+        if (teamMemberCount == 1)
+        {
+            Console.WriteLine($"Cannot decline - only 1 member in team {teamId}");
+            throw new InvalidOperationException("Cannot decline leadership when you are the only team member");
+        }
+    
+        // Find next leader by turn order
+        var nextLeader = await _context.TeamMembers
             .Where(m => m.TeamId == teamId && m.Id != currentLeader.Id)
             .OrderBy(m => m.TurnOrder)
             .FirstOrDefaultAsync();
-        
+    
         if (nextLeader == null)
+        {
+            Console.WriteLine($"No next leader found for team {teamId}");
             return false;
-        
+        }
+    
+        // Transfer leadership
         currentLeader.IsLeader = false;
         nextLeader.IsLeader = true;
-        
+    
         await _context.SaveChangesAsync();
+    
+        Console.WriteLine($"Leadership transferred from {currentLeader.UserId} to {nextLeader.UserId} in team {teamId}");
+    
         return true;
     }
 
@@ -207,7 +233,37 @@ public class TeamService : ITeamService
         }
     }
     
+    public async Task<(bool CanCreate, string Message)> CanCreateTeamsAsync(int debateId)
+    {
+        var debate = await _context.DebateRounds
+            .Include(d => d.Group)
+            .ThenInclude(g => g.GroupMembers)
+            .FirstOrDefaultAsync(d => d.Id == debateId);
     
+        if (debate == null)
+            return (false, "Debate not found");
     
+        var totalMembers = debate.Group.GroupMembers.Count;
+        var votes = await _context.Votes
+            .Where(v => v.DebateRoundId == debateId)
+            .ToListAsync();
     
+        var voteCount = votes.Count;
+        var proCount = votes.Count(v => v.IsPro);
+        var conCount = votes.Count(v => !v.IsPro);
+    
+        // Minimum 50% participation
+        var required = (int)Math.Ceiling(totalMembers / 2.0);
+        if (voteCount < required)
+            return (false, $"Need at least {required} votes (currently {voteCount}/{totalMembers})");
+    
+        // Each team needs at least 1 member
+        if (proCount == 0)
+            return (false, "PRO team needs at least 1 member");
+    
+        if (conCount == 0)
+            return (false, "CON team needs at least 1 member");
+    
+        return (true, $"Ready! {voteCount}/{totalMembers} voted - PRO: {proCount}, CON: {conCount}");
+    }
 }

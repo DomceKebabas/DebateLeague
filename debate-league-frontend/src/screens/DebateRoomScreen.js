@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Clock, CheckCircle, XCircle, Send, Trophy, Wifi, WifiOff, ArrowLeft, AlertCircle, Crown } from 'lucide-react';
+import { Clock, CheckCircle, XCircle, Send, Trophy, Wifi, WifiOff, ArrowLeft, AlertCircle, Crown, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../services/api';
 import { signalRService } from '../services/signalRService';
 import { useTeam } from '../hooks/useTeam';
 import { useTurn } from '../hooks/useTurn';
 import { formatTimeRemaining } from '../utils/formatters';
-import { countWords } from '../utils/wordCounter';
 import TeamDisplay from '../components/team/TeamDisplay';
 import TurnIndicator from '../components/turn/TurnIndicator';
 import TurnOrderDisplay from '../components/turn/TurnOrderDisplay';
@@ -28,18 +27,23 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const [isConnected, setIsConnected] = useState(false);
   const [typingUsers, setTypingUsers] = useState(new Set());
   const [onlineUsers, setOnlineUsers] = useState(new Set());
+  
+  // NEW: Team creation states
+  const [canCreateTeams, setCanCreateTeams] = useState(false);
+  const [teamCreationMessage, setTeamCreationMessage] = useState('');
+  
   const { user, token } = useAuth();
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const messageHandledRef = useRef(new Set());
-  const voteCheckedRef = useRef(null); // FIXED: Store debateId instead of boolean
-  const currentDebateIdRef = useRef(null); // Track current debate
+  const voteCheckedRef = useRef(null);
+  const currentDebateIdRef = useRef(null);
 
   // Use custom hooks
   const { teams, userTeam, declineLeadership: handleDeclineLeadership, refresh: refreshTeams } = useTeam(debate?.id, user?.id);
   const { currentTurn, turnHistory, isUsersTurn, completeTurn, refresh: refreshTurns } = useTurn(debate?.id, user?.id);
 
-  // FIXED: Reset vote check when debate changes
+  // Reset vote check when debate changes
   useEffect(() => {
     if (debate?.id && currentDebateIdRef.current !== debate.id) {
       console.log('Debate changed, resetting vote check');
@@ -60,6 +64,35 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, debateArguments]);
+
+  // NEW: Check if teams can be created (50% threshold)
+  useEffect(() => {
+    if (debate && hasVoted && phase === 'voting') {
+      const checkInterval = setInterval(checkCanCreateTeams, 5000);
+      checkCanCreateTeams(); // Check immediately
+      return () => clearInterval(checkInterval);
+    }
+  }, [debate, hasVoted, phase]);
+
+  // NEW: Poll debate status to detect automatic evaluation
+  useEffect(() => {
+    if (debate && phase === 'debating') {
+      const statusInterval = setInterval(async () => {
+        try {
+          const updated = await api.debates.getById(debate.id);
+          if (updated.status === 'Evaluated' || updated.status === 'Closed') {
+            clearInterval(statusInterval);
+            setPhase('results');
+            await loadResult(debate.id);
+          }
+        } catch (err) {
+          console.error('Status poll error:', err);
+        }
+      }, 10000); // Check every 10 seconds
+      
+      return () => clearInterval(statusInterval);
+    }
+  }, [debate, phase]);
 
   const initializeRoom = async () => {
     try {
@@ -217,10 +250,8 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setDebate(debateData);
       await loadArguments(debateData.id);
       
-      // FIXED: Check if we already checked votes for THIS debate
       if (debateData.status === 'Active') {
         if (voteCheckedRef.current !== debateData.id) {
-          // Mark as checked IMMEDIATELY to prevent race conditions
           voteCheckedRef.current = debateData.id;
           
           try {
@@ -241,12 +272,10 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             }
           } catch (err) {
             console.error('Error checking votes:', err);
-            // Reset on error so it can be retried
             voteCheckedRef.current = null;
             setPhase('voting');
           }
         } else {
-          // Already checked this debate, use current state
           if (hasVoted) {
             setPhase('debating');
             await refreshTeams();
@@ -300,6 +329,30 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     }
   };
 
+  // NEW: Check if teams can be created
+  const checkCanCreateTeams = async () => {
+    if (!debate) return;
+    try {
+      const response = await api.teams.canCreateTeams(debate.id);
+      setCanCreateTeams(response.canCreate);
+      setTeamCreationMessage(response.message);
+    } catch (err) {
+      console.error('Failed to check team creation:', err);
+    }
+  };
+
+  // NEW: Create teams manually
+  const handleCreateTeams = async () => {
+    if (!debate) return;
+    try {
+      await api.teams.createFromVotes(debate.id);
+      await refreshTeams();
+      setPhase('debating');
+    } catch (err) {
+      alert('Failed to create teams: ' + err.message);
+    }
+  };
+
   const handleVote = async (isPro) => {
     if (!debate || hasVoted) {
       console.log('Vote prevented: already voted or no debate');
@@ -307,7 +360,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     }
     
     try {
-      // FIXED: Set state IMMEDIATELY to prevent double clicks
       setHasVoted(true);
       setVote(isPro);
       
@@ -319,21 +371,19 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         await signalRService.notifyNewVote(groupId, debate.id, isPro);
       }
       
-      setTimeout(async () => {
-        setPhase('debating');
-        await refreshTeams();
-      }, 1000);
+      // Don't automatically go to debating - let user create teams manually
+      // setTimeout(async () => {
+      //   setPhase('debating');
+      //   await refreshTeams();
+      // }, 1000);
     } catch (err) {
       console.error('Vote error:', err);
       
-      // FIXED: Better error handling
       if (err.message.includes('already voted')) {
-        // Keep voted state if already voted
         alert('You have already voted for this debate.');
         setPhase('debating');
         await refreshTeams();
       } else {
-        // Only reset on other errors
         alert('Failed to vote: ' + err.message);
         setVote(null);
         setHasVoted(false);
@@ -366,8 +416,27 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
       refreshTeams();
       refreshTurns();
+      
+      // NEW: Check if debate closed automatically (wait 2 seconds for backend)
+      setTimeout(async () => {
+        try {
+          const updated = await api.debates.getById(debate.id);
+          if (updated.status === 'Evaluated' || updated.status === 'Closed') {
+            setPhase('results');
+            await loadResult(debate.id);
+          }
+        } catch (err) {
+          console.error('Failed to check debate status:', err);
+        }
+      }, 2000);
+      
     } catch (err) {
-      alert('Failed to submit argument: ' + err.message);
+      // IMPROVED: Better error messages for word limits
+      if (err.message.includes('word limit')) {
+        alert('❌ Your argument exceeds the word limit! Please shorten it.');
+      } else {
+        alert('Failed to submit argument: ' + err.message);
+      }
     }
   };
 
@@ -401,14 +470,35 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     }, 2000);
   };
 
+  // IMPROVED: Leader decline with better validation
   const handleDeclineLeadershipClick = async () => {
     if (!userTeam) return;
     
-    const confirmed = window.confirm('Are you sure you want to decline leadership? It will be passed to the next team member.');
+    // Check if user is the only member
+    if (userTeam.members.length === 1) {
+      alert('❌ You cannot decline leadership as the only team member.');
+      return;
+    }
+    
+    const confirmed = window.confirm(
+      'Are you sure you want to decline leadership? It will be passed to the next team member.'
+    );
+    
     if (confirmed) {
-      const success = await handleDeclineLeadership(userTeam.id);
-      if (success) {
-        alert('Leadership passed successfully');
+      try {
+        const success = await handleDeclineLeadership(userTeam.id);
+        if (success) {
+          alert('✅ Leadership passed successfully');
+          await refreshTeams();
+        } else {
+          alert('❌ Failed to decline leadership');
+        }
+      } catch (err) {
+        if (err.message.includes('only team member')) {
+          alert('❌ Cannot decline: You are the only team member');
+        } else {
+          alert('❌ Failed to decline leadership: ' + err.message);
+        }
       }
     }
   };
@@ -422,7 +512,9 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
   const userTeamMember = userTeam?.members?.find(m => m.userId === user?.id);
   const userWordLimit = userTeamMember?.wordsAllocated || 250;
-  const canSendMessage = isUsersTurn;
+  
+  // CHANGED: Chat permission - can send if voted and in debating phase
+  const canSendMessage = hasVoted && phase === 'debating';
 
   if (loading) {
     return (
@@ -547,6 +639,33 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                 </p>
               </div>
             )}
+
+            {/* NEW: Team Creation UI */}
+            {hasVoted && (
+              <div className="mt-6 bg-gray-800 rounded-lg p-6 border border-purple-700">
+                <h3 className="text-xl font-bold text-white mb-4">Team Formation</h3>
+                <p className="text-gray-300 mb-4">{teamCreationMessage}</p>
+                
+                {canCreateTeams ? (
+                  <button
+                    onClick={handleCreateTeams}
+                    className="w-full bg-purple-600 text-white py-3 rounded-lg hover:bg-purple-700 transition font-semibold flex items-center justify-center space-x-2"
+                  >
+                    <Users className="w-5 h-5" />
+                    <span>Start Debate (Create Teams)</span>
+                  </button>
+                ) : (
+                  <div className="text-center">
+                    <div className="animate-pulse text-gray-400 mb-2">
+                      Waiting for more participants...
+                    </div>
+                    <p className="text-sm text-gray-500">
+                      Need at least 50% of group members to vote
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -575,12 +694,14 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                   <p className="text-sm text-yellow-200 mb-3">
                     You must present your team's opening statement first.
                   </p>
-                  <button 
-                    onClick={handleDeclineLeadershipClick}
-                    className="bg-yellow-700 text-white px-4 py-2 rounded-lg hover:bg-yellow-600 text-sm"
-                  >
-                    Decline Leadership (pass to next member)
-                  </button>
+                  {userTeam.members.length > 1 && (
+                    <button 
+                      onClick={handleDeclineLeadershipClick}
+                      className="bg-yellow-700 text-white px-4 py-2 rounded-lg hover:bg-yellow-600 text-sm"
+                    >
+                      Decline Leadership (pass to next member)
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -600,7 +721,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                 <div>
                   <h4 className="font-semibold text-orange-400 mb-1">Not Your Turn</h4>
                   <p className="text-sm text-orange-200">
-                    Please wait for {currentTurn?.username} to submit their argument. You cannot send arguments or messages until it's your turn.
+                    Please wait for {currentTurn?.username} to submit their argument. You cannot send arguments until it's your turn.
                   </p>
                 </div>
               </div>
@@ -672,10 +793,11 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             )}
 
             <div className="border-t border-gray-700 p-4">
-              {!canSendMessage && (
+              {/* CHANGED: New chat permission message */}
+              {!canSendMessage && phase === 'debating' && (
                 <div className="mb-2 text-sm text-orange-400 flex items-center space-x-2">
                   <AlertCircle className="w-4 h-4" />
-                  <span>You can only send messages during your turn</span>
+                  <span>Vote first to participate in the debate chat</span>
                 </div>
               )}
               <div className="flex space-x-2">
@@ -689,7 +811,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
                     }
                   }}
                   onKeyPress={(e) => e.key === 'Enter' && canSendMessage && handleSendMessage()}
-                  placeholder={canSendMessage ? "Send a message..." : "Wait for your turn to send messages"}
+                  placeholder={canSendMessage ? "Send a message..." : "Vote first to participate in chat"}
                   disabled={!canSendMessage}
                   className="flex-1 px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent text-white disabled:opacity-50 disabled:cursor-not-allowed"
                 />

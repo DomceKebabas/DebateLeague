@@ -10,12 +10,22 @@ namespace DebateLeague.Application.Services;
 public class ArgumentService : IArgumentService
 {
     private readonly DebateDbContext _context;
-    private readonly ITurnService  _turnService;
+    private readonly ITurnService _turnService;
 
-    public ArgumentService(DebateDbContext context,  ITurnService turnService)
+    public ArgumentService(DebateDbContext context, ITurnService turnService)
     {
         _context = context;
         _turnService = turnService;
+    }
+
+    // Helper method to count words
+    private int CountWords(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return 0;
+        
+        var words = text.Trim().Split(new[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length;
     }
 
     public async Task<ArgumentReadDto?> CreateArgumentAsync(ArgumentCreateDto dto)
@@ -24,6 +34,32 @@ public class ArgumentService : IArgumentService
         
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
+
+        // Get user's team member info to check word limits
+        var teamMember = await _context.TeamMembers
+            .Include(tm => tm.Team)
+            .FirstOrDefaultAsync(tm => 
+                tm.UserId == dto.UserId && 
+                tm.Team.DebateRoundId == dto.DebateRoundId);
+        
+        if (teamMember == null)
+            throw new InvalidOperationException("You are not part of this debate");
+        
+        // Count words in the argument
+        var wordCount = CountWords(dto.Content);
+        
+        // Check personal word limit
+        if (wordCount > teamMember.WordsAllocated)
+            throw new InvalidOperationException(
+                $"Argument exceeds your word limit. Used: {wordCount}, Limit: {teamMember.WordsAllocated}");
+        
+        // Check team word limit
+        var team = teamMember.Team;
+        var wordsRemaining = team.WordLimit - team.TotalWordsUsed;
+        
+        if (wordCount > wordsRemaining)
+            throw new InvalidOperationException(
+                $"Argument exceeds team word limit. Needed: {wordCount}, Remaining: {wordsRemaining}");
 
         var argument = new Argument
         {
@@ -36,13 +72,44 @@ public class ArgumentService : IArgumentService
         };
 
         _context.Arguments.Add(argument);
+        
+        // Update word usage
+        teamMember.WordsUsed = wordCount;
+        team.TotalWordsUsed += wordCount;
+        
         await _context.SaveChangesAsync();
         
+        // Complete turn
         var currentTurn = await _turnService.GetCurrentTurnAsync(dto.DebateRoundId);
         if (currentTurn != null && currentTurn.UserId == dto.UserId)
         {
             await _turnService.CompleteTurnAsync(currentTurn.Id);
         }
+
+        // Check if all members have submitted (trigger auto-evaluation)
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId);
+                if (allSubmitted)
+                {
+                    Console.WriteLine($"All members submitted for debate {dto.DebateRoundId} - triggering evaluation");
+                    
+                    var debateToEval = await _context.DebateRounds.FindAsync(dto.DebateRoundId);
+                    if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
+                    {
+                        debateToEval.Status = DebateStatus.Evaluated;
+                        await _context.SaveChangesAsync();
+                        Console.WriteLine($"Debate {dto.DebateRoundId} marked for evaluation");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Auto-evaluation check failed: {ex.Message}");
+            }
+        });
 
         var user = await _context.Users.FindAsync(dto.UserId);
 
@@ -57,6 +124,25 @@ public class ArgumentService : IArgumentService
             UserId = argument.UserId,
             Username = user?.Username
         };
+    }
+
+    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId)
+    {
+        var teams = await _context.Teams
+            .Include(t => t.Members)
+            .Where(t => t.DebateRoundId == debateId)
+            .ToListAsync();
+        
+        if (!teams.Any()) return false;
+        
+        var totalMembers = teams.SelectMany(t => t.Members).Count();
+        var submittedCount = await _context.Arguments
+            .Where(a => a.DebateRoundId == debateId && !a.IsAI)
+            .Select(a => a.UserId)
+            .Distinct()
+            .CountAsync();
+        
+        return submittedCount >= totalMembers;
     }
 
     public async Task<ArgumentReadDto?> GetArgumentByIdAsync(int id)
@@ -90,7 +176,6 @@ public class ArgumentService : IArgumentService
         if (argument == null || argument.UserId != userId)
             return null;
 
-        // Only allow updates if the debate is still active
         var debate = await _context.DebateRounds.FindAsync(argument.DebateRoundId);
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
@@ -118,7 +203,6 @@ public class ArgumentService : IArgumentService
         if (argument == null || argument.UserId != userId)
             return false;
 
-        // Only allow deletion if the debate is still active
         var debate = await _context.DebateRounds.FindAsync(argument.DebateRoundId);
         if (debate == null || debate.Status != DebateStatus.Active)
             return false;

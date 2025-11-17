@@ -53,7 +53,6 @@ export const api = {
       });
       
       if (!response.ok) {
-        // If 401, token is invalid
         if (response.status === 401) {
           localStorage.removeItem('token');
           throw new Error('Token expired');
@@ -288,6 +287,22 @@ export const api = {
           ...getAuthHeader()
         },
         body: JSON.stringify({ wordsUsed })
+      });
+      return handleResponse(response);
+    },
+
+    // NEW METHODS - BŪTINI!
+    canCreateTeams: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Team/debate/${debateId}/can-create`, {
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
+    },
+    
+    createFromVotes: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Team/debate/${debateId}/create-teams`, {
+        method: 'POST',
+        headers: getAuthHeader()
       });
       return handleResponse(response);
     }
