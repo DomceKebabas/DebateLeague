@@ -348,6 +348,14 @@ export const api = {
         headers: getAuthHeader()
       });
       return handleResponse(response);
+    },
+
+    initializeFirstTurn: async (debateId) => {
+      const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/initialize`, {
+        method: 'POST',
+        headers: getAuthHeader()
+      });
+      return handleResponse(response);
     }
   },
 
