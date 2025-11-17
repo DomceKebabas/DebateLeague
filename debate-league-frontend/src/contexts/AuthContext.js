@@ -37,17 +37,43 @@ export const AuthProvider = ({ children }) => {
   }, []); // Only run on mount
 
   const login = async (email, password) => {
-    const response = await api.auth.login(email, password);
-    setUser(response.user);
-    setToken(response.token);
-    localStorage.setItem('token', response.token);
+    try {
+      const response = await api.auth.login(email, password);
+      if (!response || !response.user || !response.token) {
+        throw new Error('Invalid response from server');
+      }
+      setUser(response.user);
+      setToken(response.token);
+      localStorage.setItem('token', response.token);
+      return response;
+    } catch (err) {
+      console.error('Login failed:', err);
+      // Clear any stale auth data
+      setUser(null);
+      setToken(null);
+      localStorage.removeItem('token');
+      throw err; // Re-throw so caller can handle
+    }
   };
 
   const register = async (username, email, password) => {
-    const response = await api.auth.register(username, email, password);
-    setUser(response.user);
-    setToken(response.token);
-    localStorage.setItem('token', response.token);
+    try {
+      const response = await api.auth.register(username, email, password);
+      if (!response || !response.user || !response.token) {
+        throw new Error('Invalid response from server');
+      }
+      setUser(response.user);
+      setToken(response.token);
+      localStorage.setItem('token', response.token);
+      return response;
+    } catch (err) {
+      console.error('Registration failed:', err);
+      // Clear any stale auth data
+      setUser(null);
+      setToken(null);
+      localStorage.removeItem('token');
+      throw err; // Re-throw so caller can handle
+    }
   };
 
   const logout = () => {

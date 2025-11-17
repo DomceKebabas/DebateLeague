@@ -11,6 +11,7 @@ public class TeamService : ITeamService
     private readonly DebateDbContext _context;
     private const int TEAM_WORD_LIMIT = 1000;
     private const int DEFAULT_WORDS_PER_MEMBER = 300;
+    private static readonly Random _random = new Random();
 
     public TeamService(DebateDbContext context)
     {
@@ -216,8 +217,12 @@ public class TeamService : ITeamService
     {
         if (!voters.Any()) return;
 
-        var random = new Random();
-        var shuffledVoters = voters.OrderBy(x => random.Next()).ToList();
+        // Use static Random instance to avoid sequence repetition issues
+        List<Vote> shuffledVoters;
+        lock (_random)
+        {
+            shuffledVoters = voters.OrderBy(x => _random.Next()).ToList();
+        }
 
         for (int i = 0; i < shuffledVoters.Count; i++)
         {
