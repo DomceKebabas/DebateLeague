@@ -65,7 +65,7 @@ public class DebateController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        var debate = await _debateService.UpdateDebateAsync(id, dto);
+        var debate = await _debateService.UpdateDebateAsync(id, dto, userId);
         
         if (debate == null)
             return NotFound(new { message = "Debate not found or you don't have permission" });
@@ -81,7 +81,7 @@ public class DebateController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        var result = await _debateService.DeleteDebateAsync(id);
+        var result = await _debateService.DeleteDebateAsync(id, userId);
         
         if (!result)
             return NotFound(new { message = "Debate not found or you don't have permission" });
