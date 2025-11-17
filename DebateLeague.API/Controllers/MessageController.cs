@@ -53,33 +53,42 @@ public class MessageController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CreateMessage([FromBody] MessageCreateDto dto)
     {
-        if (!ModelState.IsValid)
-            return BadRequest(ModelState);
-
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (string.IsNullOrEmpty(userId))
-            return Unauthorized(new { message = "Invalid token" });
-
-        dto.UserId = userId;
-
-        var message = await _messageService.CreateMessageAsync(dto);
-    
-        if (message == null)
-            return BadRequest(new { message = "Failed to create message. Group may not exist" });
-
-        // Broadcast message to SignalR group
         try
         {
-            await _hubContext.Clients.Group(dto.GroupId.ToString())
-                .SendAsync("ReceiveMessage", message);
-            Console.WriteLine($"Message broadcast to group {dto.GroupId}: {message.Content}");
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+                return Unauthorized(new { message = "Invalid token" });
+
+            dto.UserId = userId;
+
+            var message = await _messageService.CreateMessageAsync(dto);
+
+            if (message == null)
+                return BadRequest(new { message = "Failed to create message. Group, user, or debate may not exist, or debate doesn't belong to the group" });
+
+            // Broadcast message to SignalR group
+            try
+            {
+                await _hubContext.Clients.Group(dto.GroupId.ToString())
+                    .SendAsync("ReceiveMessage", message);
+                Console.WriteLine($"Message broadcast to group {dto.GroupId}: {message.Content}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Failed to broadcast message: {ex.Message}");
+            }
+
+            return CreatedAtAction(nameof(GetMessageById), new { id = message.Id }, message);
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Failed to broadcast message: {ex.Message}");
+            Console.WriteLine($"Error creating message: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            return StatusCode(500, new { message = "An error occurred while creating the message", error = ex.Message });
         }
-
-        return CreatedAtAction(nameof(GetMessageById), new { id = message.Id }, message);
     }
 
     [HttpDelete("{id}")]

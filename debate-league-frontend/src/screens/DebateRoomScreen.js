@@ -833,13 +833,6 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
               </div>
             </div>
           </div>
-
-          <button
-            onClick={handleEndDebate}
-            className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition"
-          >
-            View Results
-          </button>
         </div>
       )}
 

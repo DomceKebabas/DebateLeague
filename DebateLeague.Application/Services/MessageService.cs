@@ -15,45 +15,68 @@ public class MessageService : IMessageService
 
     public async Task<MessageReadDto?> CreateMessageAsync(MessageCreateDto dto)
     {
-        var group = await _context.Groups.FindAsync(dto.GroupId);
-        if (group == null)
-            return null;
-
-        var user = await _context.Users.FindAsync(dto.UserId);
-        if (user == null)
-            return null;
-
-        // If DebateRoundId is provided, verify it exists and belongs to the group
-        if (dto.DebateRoundId.HasValue)
+        try
         {
-            var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId.Value);
-            if (debate == null || debate.GroupId != dto.GroupId)
+            var group = await _context.Groups.FindAsync(dto.GroupId);
+            if (group == null)
+            {
+                Console.WriteLine($"Group not found: {dto.GroupId}");
                 return null;
+            }
+
+            var user = await _context.Users.FindAsync(dto.UserId);
+            if (user == null)
+            {
+                Console.WriteLine($"User not found: {dto.UserId}");
+                return null;
+            }
+
+            // If DebateRoundId is provided, verify it exists and belongs to the group
+            if (dto.DebateRoundId.HasValue)
+            {
+                var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId.Value);
+                if (debate == null)
+                {
+                    Console.WriteLine($"Debate not found: {dto.DebateRoundId.Value}");
+                    return null;
+                }
+                if (debate.GroupId != dto.GroupId)
+                {
+                    Console.WriteLine($"Debate {dto.DebateRoundId.Value} doesn't belong to group {dto.GroupId}");
+                    return null;
+                }
+            }
+
+            var message = new Message
+            {
+                GroupId = dto.GroupId,
+                DebateRoundId = dto.DebateRoundId,
+                UserId = dto.UserId,
+                Content = dto.Content,
+                SentAt = DateTime.UtcNow
+            };
+
+            _context.Messages.Add(message);
+            await _context.SaveChangesAsync();
+
+            return new MessageReadDto
+            {
+                Id = message.Id,
+                GroupId = message.GroupId,
+                DebateRoundId = message.DebateRoundId,
+                GroupName = group.Name,
+                UserId = message.UserId,
+                Username = user.Username,
+                Content = message.Content,
+                SentAt = message.SentAt
+            };
         }
-
-        var message = new Message
+        catch (Exception ex)
         {
-            GroupId = dto.GroupId,
-            DebateRoundId = dto.DebateRoundId,
-            UserId = dto.UserId,
-            Content = dto.Content,
-            SentAt = DateTime.UtcNow
-        };
-
-        _context.Messages.Add(message);
-        await _context.SaveChangesAsync();
-
-        return new MessageReadDto
-        {
-            Id = message.Id,
-            GroupId = message.GroupId,
-            DebateRoundId = message.DebateRoundId,
-            GroupName = group.Name,
-            UserId = message.UserId,
-            Username = user.Username,
-            Content = message.Content,
-            SentAt = message.SentAt
-        };
+            Console.WriteLine($"Error in CreateMessageAsync: {ex.Message}");
+            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            throw;
+        }
     }
 
     public async Task<List<MessageReadDto>> GetGroupMessagesAsync(int groupId, int skip = 0, int take = 50)
