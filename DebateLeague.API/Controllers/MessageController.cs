@@ -55,13 +55,21 @@ public class MessageController : ControllerBase
         dto.UserId = userId;
 
         var message = await _messageService.CreateMessageAsync(dto);
-        
+    
         if (message == null)
             return BadRequest(new { message = "Failed to create message. Group may not exist" });
 
         // Broadcast message to SignalR group
-        await _hubContext.Clients.Group(dto.GroupId.ToString())
-            .SendAsync("ReceiveMessage", message);
+        try
+        {
+            await _hubContext.Clients.Group(dto.GroupId.ToString())
+                .SendAsync("ReceiveMessage", message);
+            Console.WriteLine($"Message broadcast to group {dto.GroupId}: {message.Content}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to broadcast message: {ex.Message}");
+        }
 
         return CreatedAtAction(nameof(GetMessageById), new { id = message.Id }, message);
     }
