@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { groupService, invitationService } from '../services/api';
+import { groupService, invitationService, debateService } from '../services/api';
 import Card from '../components/Card';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
@@ -8,18 +8,18 @@ import Input from '../components/Input';
 import Avatar from '../components/Avatar';
 import Loader from '../components/Loader';
 import { Users, Plus, LogOut, Crown, Link as LinkIcon, UserPlus, Trophy } from 'lucide-react';
-import { getErrorMessage, copyToClipboard, generateInviteLink } from '../utils/helpers';
+import { copyToClipboard, generateInviteLink, getErrorMessage } from '../utils/helpers';
 
 export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderboard }) {
   const { user, logout } = useAuth();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showDebateModal, setShowDebateModal] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
 
   // Form states
@@ -28,6 +28,7 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
   const [inviteUsername, setInviteUsername] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [inviteLink, setInviteLink] = useState('');
+  const [debateTopic, setDebateTopic] = useState('');
 
   useEffect(() => {
     loadGroups();
@@ -37,13 +38,14 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
     try {
       setLoading(true);
       const data = await groupService.getAllGroups();
-      // Filter groups where user is a member
+      // Filter groups where user is a member or owner
       const userGroups = data.filter(group =>
+        group.ownerId === user.id ||
         group.members?.some(member => member.userId === user.id)
       );
       setGroups(userGroups);
     } catch (err) {
-      setError(getErrorMessage(err));
+      console.error('Failed to load groups:', err);
     } finally {
       setLoading(false);
     }
@@ -113,6 +115,34 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
     try {
       await groupService.leaveGroup(groupId);
       setGroups(groups.filter(g => g.id !== groupId));
+    } catch (err) {
+      alert(getErrorMessage(err));
+    }
+  };
+
+  const handleCreateDebate = async () => {
+    if (!debateTopic.trim()) {
+      alert('Įveskite debato temą');
+      return;
+    }
+
+    try {
+      const now = new Date();
+      const endDate = new Date(now.getTime() + 24 * 60 * 60 * 1000); // 24 hours from now
+
+      await debateService.createDebate({
+        topic: debateTopic,
+        startDate: now.toISOString(),
+        endDate: endDate.toISOString(),
+        groupId: selectedGroup.id.toString()
+      });
+
+      setShowDebateModal(false);
+      setDebateTopic('');
+      alert('Debatas sukurtas sėkmingai! Nariai dabar gali balsuoti.');
+
+      // Navigate to debate room
+      onSelectGroup(selectedGroup.id);
     } catch (err) {
       alert(getErrorMessage(err));
     }
@@ -211,34 +241,50 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
                   {group.description || 'Nėra aprašymo'}
                 </p>
 
-                <div className="flex space-x-2">
+                <div className="space-y-2">
                   <Button
                     size="sm"
-                    className="flex-1"
+                    className="w-full"
                     onClick={() => onSelectGroup(group.id)}
                   >
                     Atidaryti
                   </Button>
 
-                  {group.ownerId === user?.id && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleGenerateInviteLink(group)}
-                    >
-                      <LinkIcon size={16} />
-                    </Button>
-                  )}
+                  <div className="flex space-x-2">
+                    {group.ownerId === user?.id && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="flex-1"
+                          onClick={() => {
+                            setSelectedGroup(group);
+                            setShowDebateModal(true);
+                          }}
+                        >
+                          Naujas debatas
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleGenerateInviteLink(group)}
+                        >
+                          <LinkIcon size={16} />
+                        </Button>
+                      </>
+                    )}
 
-                  {group.ownerId !== user?.id && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => handleLeaveGroup(group.id)}
-                    >
-                      Išeiti
-                    </Button>
-                  )}
+                    {group.ownerId !== user?.id && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="w-full"
+                        onClick={() => handleLeaveGroup(group.id)}
+                      >
+                        Išeiti
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </Card>
             ))}
@@ -337,6 +383,49 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
           </Button>
           <Button onClick={handleJoinByCode} disabled={!inviteCode}>
             Prisijungti
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Create Debate Modal */}
+      <Modal
+        isOpen={showDebateModal}
+        onClose={() => {
+          setShowDebateModal(false);
+          setDebateTopic('');
+        }}
+        title="Sukurti naują debatą"
+      >
+        <div className="space-y-4">
+          <p className="text-gray-600">
+            Sukurkite naują debato temą grupei <strong>{selectedGroup?.name}</strong>
+          </p>
+          <Input
+            label="Debato tema / Klausimas"
+            value={debateTopic}
+            onChange={(e) => setDebateTopic(e.target.value)}
+            placeholder="Pvz: Ar dirbtinis intelektas yra pavojingas žmonijai?"
+            required
+          />
+          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+            <p className="text-sm text-gray-700">
+              <strong>Pastaba:</strong> Debatas truks 24 valandas. Nariai pirmiausia balsuos už arba prieš poziciją,
+              tada bus suformuotos komandos ir prasidės debatai.
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end space-x-3 mt-6">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setShowDebateModal(false);
+              setDebateTopic('');
+            }}
+          >
+            Atšaukti
+          </Button>
+          <Button onClick={handleCreateDebate} disabled={!debateTopic.trim()}>
+            Sukurti debatą
           </Button>
         </div>
       </Modal>
