@@ -87,7 +87,11 @@ public class AIService : IAIService
         _context.AIResults.Add(result);
         await _context.SaveChangesAsync();
 
-        // Update user stats after evaluation
+        // IMPORTANT: Evaluate individuals FIRST, then update leaderboard
+        Console.WriteLine($"Evaluating individuals for debate {debateRoundId}");
+        await EvaluateIndividualsAsync(debateRoundId);
+
+        Console.WriteLine($"Updating leaderboard for debate {debateRoundId}");
         await _leaderboardService.UpdateUserStatsAfterDebateAsync(debateRoundId);
 
         return new AIResultReadDto

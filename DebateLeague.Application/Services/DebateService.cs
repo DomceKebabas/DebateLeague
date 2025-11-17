@@ -175,7 +175,7 @@ public class DebateService : IDebateService
             .Include(d => d.Group)
             .ThenInclude(g => g.GroupMembers)
             .FirstOrDefaultAsync(d => d.Id == debateId);
-        
+    
         if (debate == null || debate.Status != DebateStatus.Active)
         {
             Console.WriteLine($"Vote failed: Debate {debateId} not found or not active");
@@ -211,9 +211,9 @@ public class DebateService : IDebateService
 
         _context.Votes.Add(vote);
         await _context.SaveChangesAsync();
-        
+    
         Console.WriteLine($"Vote recorded: User {userId} voted {(isPro ? "PRO" : "CON")} for debate {debateId}");
-        
+    
         return true;
     }
 
