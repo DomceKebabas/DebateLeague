@@ -9,16 +9,28 @@ public class DebateHub : Hub
 {
     public override async Task OnConnectedAsync()
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
-        await Clients.All.SendAsync("UserConnected", userName);
+        // Connection established - no need to broadcast to all clients
         await base.OnConnectedAsync();
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
-        await Clients.All.SendAsync("UserDisconnected", userName);
+        // Connection closed - no need to broadcast to all clients
         await base.OnDisconnectedAsync(exception);
+    }
+
+    // Join a specific debate room
+    public async Task JoinDebate(int debateId)
+    {
+        var debateRoomKey = $"debate_{debateId}";
+        await Groups.AddToGroupAsync(Context.ConnectionId, debateRoomKey);
+    }
+
+    // Leave a specific debate room
+    public async Task LeaveDebate(int debateId)
+    {
+        var debateRoomKey = $"debate_{debateId}";
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, debateRoomKey);
     }
 
     // Join a specific group (debate room)

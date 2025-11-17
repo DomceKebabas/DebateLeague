@@ -67,46 +67,43 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
     }
   }, [debate?.status]);
 
-  const connectSignalR = async () => {
-    try {
-      await signalRService.connect(token);
-      setupSignalRListeners();
-    } catch (err) {
-      console.error('SignalR connection failed:', err);
-    }
-  };
-
   const setupSignalRListeners = () => {
     signalRService.onDebateUpdate((updatedDebate) => {
+      console.log('Debate updated:', updatedDebate);
       setDebate(updatedDebate);
     });
 
     signalRService.onNewArgument((argument) => {
+      console.log('New argument received:', argument);
       setDebateArguments(prev => [...prev, argument]);
       loadCurrentTurn();
     });
 
     signalRService.onTurnChanged((turn) => {
+      console.log('Turn changed:', turn);
       setCurrentTurn(turn);
     });
 
     signalRService.onTeamCreated((createdTeams) => {
+      console.log('Teams created:', createdTeams);
       setTeams(createdTeams);
       loadMyTeam();
     });
 
     signalRService.onDebateCompleted(() => {
+      console.log('Debate completed');
       loadData();
     });
+  };
 
-    // Handle user connection events (prevents console warnings)
-    signalRService.onUserConnected((userName) => {
-      console.log(`User connected: ${userName}`);
-    });
-
-    signalRService.onUserDisconnected((userName) => {
-      console.log(`User disconnected: ${userName}`);
-    });
+  const connectSignalR = async () => {
+    try {
+      // Set up listeners BEFORE connecting
+      setupSignalRListeners();
+      await signalRService.connect(token);
+    } catch (err) {
+      console.error('SignalR connection failed:', err);
+    }
   };
 
   const loadData = async () => {
@@ -114,13 +111,19 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
       setLoading(true);
 
       // Load group
+      console.log('Loading group:', groupId);
       const groupData = await groupService.getGroupById(groupId);
       setGroup(groupData);
+      console.log('Group loaded:', groupData);
 
       // Load active debate for this group
+      console.log('Loading active debates for group:', groupId);
       const debates = await debateService.getActiveDebates(groupId);
+      console.log('Active debates loaded:', debates);
+
       if (debates && debates.length > 0) {
         const activeDebate = debates[0];
+        console.log('Setting active debate:', activeDebate);
         setDebate(activeDebate);
 
         // Join debate room via SignalR
@@ -131,6 +134,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         // Load votes
         const votesData = await debateService.getDebateVotes(activeDebate.id);
         setVotes(votesData);
+        console.log('Votes loaded:', votesData);
 
         // Load teams, arguments, and turns only if debate has started
         if (activeDebate.status === DEBATE_STATUS.IN_PROGRESS ||
@@ -140,6 +144,9 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
           await loadArguments(activeDebate.id);
           await loadCurrentTurn(activeDebate.id);
         }
+      } else {
+        console.log('No active debates found for group:', groupId);
+        setDebate(null);
       }
     } catch (err) {
       console.error('Failed to load data:', err);
