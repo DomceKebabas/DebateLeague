@@ -171,19 +171,33 @@ public class DebateService : IDebateService
 
     public async Task<bool> VoteOnDebateAsync(int debateId, string userId, bool isPro)
     {
-        var debate = await _context.DebateRounds.FindAsync(debateId);
+        var debate = await _context.DebateRounds
+            .Include(d => d.Group)
+            .ThenInclude(g => g.GroupMembers)
+            .FirstOrDefaultAsync(d => d.Id == debateId);
         
         if (debate == null || debate.Status != DebateStatus.Active)
             return false;
+
+        // FIXED: Check if user is a member of the group
+        var isMember = debate.Group.GroupMembers.Any(gm => gm.UserId == userId);
+        if (!isMember)
+        {
+            Console.WriteLine($"User {userId} is not a member of group {debate.GroupId}");
+            return false;
+        }
 
         // Check if user already voted
         var existingVote = await _context.Votes
             .FirstOrDefaultAsync(v => v.DebateRoundId == debateId && v.UserId == userId);
 
         if (existingVote != null)
+        {
+            Console.WriteLine($"User {userId} already voted for debate {debateId}");
             return false; // Already voted
+        }
 
-        // Create a vote as an argument with empty content
+        // Create a vote
         var vote = new Vote
         {
             DebateRoundId = debateId,
@@ -194,6 +208,17 @@ public class DebateService : IDebateService
 
         _context.Votes.Add(vote);
         await _context.SaveChangesAsync();
+        
+        Console.WriteLine($"Vote recorded: User {userId} voted {(isPro ? "PRO" : "CON")} for debate {debateId}");
+        
+        // FIXED: Check if all group members have voted
+        var totalMembers = debate.Group.GroupMembers.Count;
+        var totalVotes = await _context.Votes
+            .Where(v => v.DebateRoundId == debateId)
+            .CountAsync();
+        
+        Console.WriteLine($"Votes: {totalVotes}/{totalMembers}");
+        
         return true;
     }
 
