@@ -308,8 +308,14 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
   const loadMessages = async () => {
     try {
-      const msgs = await api.messages.getByGroup(groupId);
-      setMessages(msgs);
+      // Load debate-specific messages if debate exists, otherwise load all group messages
+      if (debate?.id) {
+        const msgs = await api.messages.getByDebate(debate.id);
+        setMessages(msgs);
+      } else {
+        const msgs = await api.messages.getByGroup(groupId);
+        setMessages(msgs);
+      }
     } catch (err) {
       console.error('Failed to load messages:', err);
     }
@@ -448,8 +454,9 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         await signalRService.notifyTyping(groupId, false);
       }
 
-      await api.messages.create(groupId, newMessage);
-      
+      // Pass debateRoundId to associate message with this specific debate
+      await api.messages.create(groupId, newMessage, debate.id);
+
       setNewMessage('');
     } catch (err) {
       alert('Failed to send message: ' + err.message);
@@ -512,9 +519,10 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
   const userTeamMember = userTeam?.members?.find(m => m.userId === user?.id);
   const userWordLimit = userTeamMember?.wordsAllocated || 250;
-  
-  // CHANGED: Chat permission - can send if voted and in debating phase
-  const canSendMessage = hasVoted && phase === 'debating';
+
+  // Chat is enabled once user has voted (for team coordination)
+  // Available during all phases after voting
+  const canSendMessage = hasVoted;
 
   if (loading) {
     return (
