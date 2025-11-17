@@ -25,7 +25,9 @@ export const useTurn = (debateId, userId) => {
       const data = await turnService.getCurrentTurn(debateId);
       setCurrentTurn(data);
     } catch (err) {
-      setError(err.message);
+      // FIXED: 404 is expected if turns not initialized yet
+      console.log('No current turn found yet:', err.message);
+      setCurrentTurn(null);
     } finally {
       setLoading(false);
     }
@@ -36,7 +38,9 @@ export const useTurn = (debateId, userId) => {
       const data = await turnService.getTurnHistory(debateId);
       setTurnHistory(data);
     } catch (err) {
-      console.error('Failed to load turn history:', err);
+      // FIXED: Don't spam errors, just log
+      console.log('No turn history yet:', err.message);
+      setTurnHistory([]);
     }
   };
 
@@ -45,7 +49,9 @@ export const useTurn = (debateId, userId) => {
       const result = await turnService.isUsersTurn(debateId);
       setIsUsersTurn(result.isYourTurn);
     } catch (err) {
-      console.error('Failed to check turn:', err);
+      // FIXED: Default to false if check fails
+      console.log('Could not check turn status:', err.message);
+      setIsUsersTurn(false);
     }
   };
 

@@ -10,6 +10,12 @@ const handleResponse = async (response) => {
     const error = await response.json().catch(() => ({ message: 'Request failed' }));
     throw new Error(error.message || 'Request failed');
   }
+  
+  // FIXED: Handle 204 No Content
+  if (response.status === 204) {
+    return null;
+  }
+  
   return response.json();
 };
 
@@ -19,6 +25,8 @@ export const turnService = {
     const response = await fetch(`${API_BASE}/Turn/debate/${debateId}/current`, {
       headers: getAuthHeader()
     });
+    // FIXED: This can return 404 if turns haven't been initialized yet
+    // The hook will handle this gracefully
     return handleResponse(response);
   },
 
