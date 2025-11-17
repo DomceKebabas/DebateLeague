@@ -132,8 +132,10 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         const votesData = await debateService.getDebateVotes(activeDebate.id);
         setVotes(votesData);
 
-        // Load teams if debate is in progress
-        if (activeDebate.status !== DEBATE_STATUS.VOTING) {
+        // Load teams, arguments, and turns only if debate has started
+        if (activeDebate.status === DEBATE_STATUS.IN_PROGRESS ||
+            activeDebate.status === DEBATE_STATUS.COMPLETED ||
+            activeDebate.status === DEBATE_STATUS.EVALUATED) {
           await loadTeams(activeDebate.id);
           await loadArguments(activeDebate.id);
           await loadCurrentTurn(activeDebate.id);
@@ -348,7 +350,8 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
               <div>
                 <h1 className="text-2xl font-bold text-gray-900">{group?.name}</h1>
                 <p className="text-gray-600 text-sm">
-                  Debatas • {debate.status === DEBATE_STATUS.VOTING ? 'Balsavimas' :
+                  Debatas • {debate.status === DEBATE_STATUS.PENDING ? 'Laukiama balsų' :
+                    debate.status === DEBATE_STATUS.VOTING ? 'Balsavimas' :
                     debate.status === DEBATE_STATUS.IN_PROGRESS ? 'Vyksta' :
                     debate.status === DEBATE_STATUS.COMPLETED ? 'Baigtas' : 'Vertinimas'}
                 </p>
@@ -385,7 +388,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
         </Card>
 
         {/* Voting Phase */}
-        {debate.status === DEBATE_STATUS.VOTING && (
+        {(debate.status === DEBATE_STATUS.PENDING || debate.status === DEBATE_STATUS.VOTING) && (
           <Card className="p-8">
             <h3 className="text-xl font-semibold text-gray-900 mb-6 text-center">
               Balsuokite už savo poziciją
