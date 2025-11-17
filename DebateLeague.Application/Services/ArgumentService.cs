@@ -187,7 +187,41 @@ public class ArgumentService : IArgumentService
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
 
+        // Get user's team member info to check word limits
+        var teamMember = await _context.TeamMembers
+            .Include(tm => tm.Team)
+            .FirstOrDefaultAsync(tm =>
+                tm.UserId == userId &&
+                tm.Team.DebateRoundId == argument.DebateRoundId);
+
+        if (teamMember == null)
+            throw new InvalidOperationException("You are not part of this debate");
+
+        // Calculate old and new word counts
+        var oldWordCount = CountWords(argument.Content);
+        var newWordCount = CountWords(dto.Content);
+        var wordCountDifference = newWordCount - oldWordCount;
+
+        // Check if update would exceed personal word limit
+        if (newWordCount > teamMember.WordsAllocated)
+            throw new InvalidOperationException(
+                $"Updated argument exceeds your word limit. Used: {newWordCount}, Limit: {teamMember.WordsAllocated}");
+
+        // Check if update would exceed team word limit
+        var team = teamMember.Team;
+        var newTeamTotal = team.TotalWordsUsed + wordCountDifference;
+
+        if (newTeamTotal > team.WordLimit)
+            throw new InvalidOperationException(
+                $"Updated argument exceeds team word limit. Would use: {newTeamTotal}, Limit: {team.WordLimit}");
+
+        // Update the argument content
         argument.Content = dto.Content;
+
+        // Update word usage counts
+        teamMember.WordsUsed += wordCountDifference;
+        team.TotalWordsUsed += wordCountDifference;
+
         await _context.SaveChangesAsync();
 
         return new ArgumentReadDto
@@ -213,6 +247,27 @@ public class ArgumentService : IArgumentService
         var debate = await _context.DebateRounds.FindAsync(argument.DebateRoundId);
         if (debate == null || debate.Status != DebateStatus.Active)
             return false;
+
+        // Get user's team member info to update word counts
+        var teamMember = await _context.TeamMembers
+            .Include(tm => tm.Team)
+            .FirstOrDefaultAsync(tm =>
+                tm.UserId == userId &&
+                tm.Team.DebateRoundId == argument.DebateRoundId);
+
+        if (teamMember != null)
+        {
+            // Calculate word count of the deleted argument
+            var wordCount = CountWords(argument.Content);
+
+            // Decrement word usage
+            teamMember.WordsUsed -= wordCount;
+            teamMember.Team.TotalWordsUsed -= wordCount;
+
+            // Ensure counts don't go negative
+            if (teamMember.WordsUsed < 0) teamMember.WordsUsed = 0;
+            if (teamMember.Team.TotalWordsUsed < 0) teamMember.Team.TotalWordsUsed = 0;
+        }
 
         _context.Arguments.Remove(argument);
         await _context.SaveChangesAsync();

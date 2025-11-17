@@ -23,9 +23,18 @@ public class MessageService : IMessageService
         if (user == null)
             return null;
 
+        // If DebateRoundId is provided, verify it exists and belongs to the group
+        if (dto.DebateRoundId.HasValue)
+        {
+            var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId.Value);
+            if (debate == null || debate.GroupId != dto.GroupId)
+                return null;
+        }
+
         var message = new Message
         {
             GroupId = dto.GroupId,
+            DebateRoundId = dto.DebateRoundId,
             UserId = dto.UserId,
             Content = dto.Content,
             SentAt = DateTime.UtcNow
@@ -38,6 +47,7 @@ public class MessageService : IMessageService
         {
             Id = message.Id,
             GroupId = message.GroupId,
+            DebateRoundId = message.DebateRoundId,
             GroupName = group.Name,
             UserId = message.UserId,
             Username = user.Username,
@@ -64,6 +74,33 @@ public class MessageService : IMessageService
             {
                 Id = m.Id,
                 GroupId = m.GroupId,
+                DebateRoundId = m.DebateRoundId,
+                GroupName = m.Group.Name,
+                UserId = m.UserId,
+                Username = m.User.Username,
+                Content = m.Content,
+                SentAt = m.SentAt
+            }).ToList();
+    }
+
+    public async Task<List<MessageReadDto>> GetDebateMessagesAsync(int debateRoundId, int skip = 0, int take = 50)
+    {
+        // Get messages specific to a debate round
+        var messages = await _context.Messages
+            .Include(m => m.User)
+            .Include(m => m.Group)
+            .Where(m => m.DebateRoundId == debateRoundId)
+            .OrderBy(m => m.SentAt)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync();
+
+        return messages
+            .Select(m => new MessageReadDto
+            {
+                Id = m.Id,
+                GroupId = m.GroupId,
+                DebateRoundId = m.DebateRoundId,
                 GroupName = m.Group.Name,
                 UserId = m.UserId,
                 Username = m.User.Username,
@@ -86,6 +123,7 @@ public class MessageService : IMessageService
         {
             Id = message.Id,
             GroupId = message.GroupId,
+            DebateRoundId = message.DebateRoundId,
             GroupName = message.Group.Name,
             UserId = message.UserId,
             Username = message.User.Username,

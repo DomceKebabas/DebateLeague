@@ -29,6 +29,14 @@ public class MessageController : ControllerBase
         return Ok(messages);
     }
 
+    [HttpGet("debate/{debateRoundId}")]
+    [Authorize]
+    public async Task<IActionResult> GetDebateMessages(int debateRoundId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
+    {
+        var messages = await _messageService.GetDebateMessagesAsync(debateRoundId, skip, take);
+        return Ok(messages);
+    }
+
     [HttpGet("{id}")]
     [Authorize]
     public async Task<IActionResult> GetMessageById(int id)
