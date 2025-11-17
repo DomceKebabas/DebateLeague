@@ -1,5 +1,5 @@
-export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-export const HUB_URL = process.env.REACT_APP_HUB_URL || 'http://localhost:5000/chathub';
+export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5024/api';
+export const HUB_URL = process.env.REACT_APP_HUB_URL || 'http://localhost:5024/chathub';
 
 export const DEBATE_STATUS = {
   PENDING: 'Pending',
