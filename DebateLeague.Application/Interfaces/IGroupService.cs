@@ -8,8 +8,8 @@ public interface IGroupService
     Task<List<GroupReadDto>> GetAllGroupsAsync();
     Task<GroupReadDto?> GetGroupByIdAsync(int id);
     Task<GroupReadDto?> CreateGroupAsync(GroupCreateDto dto);
-    Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto);
-    Task<bool> DeleteGroupAsync(int id);
+    Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto, string? userId = null);
+    Task<bool> DeleteGroupAsync(int id, string? userId = null);
     Task<bool> JoinGroupAsync(int groupId, string userId);
     Task<bool> LeaveGroupAsync(int groupId, string userId);
     Task<List<GroupMemberReadDto>> GetGroupMembersAsync(int groupId);

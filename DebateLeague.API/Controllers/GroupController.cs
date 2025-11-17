@@ -69,7 +69,7 @@ public class GroupController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        var group = await _groupService.UpdateGroupAsync(id, dto);
+        var group = await _groupService.UpdateGroupAsync(id, dto, userId);
         
         if (group == null)
             return NotFound(new { message = "Group not found or you don't have permission" });
@@ -85,7 +85,7 @@ public class GroupController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        var result = await _groupService.DeleteGroupAsync(id);
+        var result = await _groupService.DeleteGroupAsync(id, userId);
         
         if (!result)
             return NotFound(new { message = "Group not found or you don't have permission" });
