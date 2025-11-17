@@ -132,10 +132,11 @@ export default function GroupsScreen({ onNavigate, onSelectGroup, onViewLeaderbo
 
   const handleCreateDebate = async () => {
     if (!newDebateTopic.trim() || !selectedGroupForDebate) return;
-    
+
     try {
       const now = new Date();
-      const startDate = new Date(now.getTime()).toISOString();
+      // Subtract 2 seconds to account for network latency and ensure debate starts as Active
+      const startDate = new Date(now.getTime() - 2000).toISOString();
       const endDate = new Date(now.getTime() + parseInt(debateDuration) * 60000).toISOString();
       
       await api.debates.create(

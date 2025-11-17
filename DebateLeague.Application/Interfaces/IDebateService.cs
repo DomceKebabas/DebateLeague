@@ -10,8 +10,8 @@ public interface IDebateService
     Task<List<DebateRoundReadDto>> GetActiveDebatesAsync(int? groupId = null);
     Task<DebateRoundReadDto?> GetDebateByIdAsync(int id);
     Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto);
-    Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto);
-    Task<bool> DeleteDebateAsync(int id);
+    Task<DebateRoundReadDto?> UpdateDebateAsync(int id, DebateRoundUpdateDto dto, string? userId = null);
+    Task<bool> DeleteDebateAsync(int id, string? userId = null);
     Task<bool> VoteOnDebateAsync(int debateId, string userId, bool isPro);
     Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId);
     Task<AIResultReadDto?> GetDebateResultAsync(int debateId);
