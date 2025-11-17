@@ -20,61 +20,81 @@ public class TeamService : ITeamService
     
     public async Task<List<TeamReadDto>> CreateTeamsFromVotesAsync(int debateId)
     {
-        // Check if teams already exist
-        var existingTeams = await _context.Teams
-            .Where(t => t.DebateRoundId == debateId)
-            .ToListAsync();
+        try
+        {
+            // Check if teams already exist
+            var existingTeams = await _context.Teams
+                .Where(t => t.DebateRoundId == debateId)
+                .ToListAsync();
 
-        if (existingTeams.Any())
+            if (existingTeams.Any())
+                return await GetDebateTeamsAsync(debateId);
+
+            // Validate team creation requirements
+            var (canCreate, message) = await CanCreateTeamsAsync(debateId);
+            if (!canCreate)
+                throw new InvalidOperationException(message);
+
+            // Get all votes for this debate
+            var votes = await _context.Votes
+                .Include(v => v.User)
+                .Where(v => v.DebateRoundId == debateId)
+                .ToListAsync();
+
+            if (!votes.Any())
+                throw new InvalidOperationException("No votes found for this debate");
+
+            // Separate PRO and CON voters
+            var proVoters = votes.Where(v => v.IsPro).ToList();
+            var conVoters = votes.Where(v => !v.IsPro).ToList();
+
+            // Create PRO team
+            var proTeam = new Team
+            {
+                DebateRoundId = debateId,
+                IsPro = true,
+                WordLimit = TEAM_WORD_LIMIT
+            };
+            _context.Teams.Add(proTeam);
+            await _context.SaveChangesAsync();
+
+            // Create CON team
+            var conTeam = new Team
+            {
+                DebateRoundId = debateId,
+                IsPro = false,
+                WordLimit = TEAM_WORD_LIMIT
+            };
+            _context.Teams.Add(conTeam);
+            await _context.SaveChangesAsync();
+
+            // Add PRO members
+            await AddTeamMembersAsync(proTeam.Id, proVoters);
+
+            // Add CON members
+            await AddTeamMembersAsync(conTeam.Id, conVoters);
+
+            await _context.SaveChangesAsync();
+
             return await GetDebateTeamsAsync(debateId);
-
-        // Validate team creation requirements
-        var (canCreate, message) = await CanCreateTeamsAsync(debateId);
-        if (!canCreate)
-            throw new InvalidOperationException(message);
-
-        // Get all votes for this debate
-        var votes = await _context.Votes
-            .Include(v => v.User)
-            .Where(v => v.DebateRoundId == debateId)
-            .ToListAsync();
-
-        if (!votes.Any())
-            throw new InvalidOperationException("No votes found for this debate");
-
-        // Separate PRO and CON voters
-        var proVoters = votes.Where(v => v.IsPro).ToList();
-        var conVoters = votes.Where(v => !v.IsPro).ToList();
-
-        // Create PRO team
-        var proTeam = new Team
+        }
+        catch (DbUpdateException ex)
         {
-            DebateRoundId = debateId,
-            IsPro = true,
-            WordLimit = TEAM_WORD_LIMIT
-        };
-        _context.Teams.Add(proTeam);
-        await _context.SaveChangesAsync();
+            // Handle race condition: teams were created by another request
+            // The unique constraint (DebateRoundId, IsPro) will cause this exception
+            Console.WriteLine($"Team creation race condition detected for debate {debateId}: {ex.Message}");
 
-        // Create CON team
-        var conTeam = new Team
-        {
-            DebateRoundId = debateId,
-            IsPro = false,
-            WordLimit = TEAM_WORD_LIMIT
-        };
-        _context.Teams.Add(conTeam);
-        await _context.SaveChangesAsync();
+            // Return existing teams
+            var existingTeams = await _context.Teams
+                .Where(t => t.DebateRoundId == debateId)
+                .ToListAsync();
 
-        // Add PRO members
-        await AddTeamMembersAsync(proTeam.Id, proVoters);
+            if (existingTeams.Any())
+                return await GetDebateTeamsAsync(debateId);
 
-        // Add CON members
-        await AddTeamMembersAsync(conTeam.Id, conVoters);
-
-        await _context.SaveChangesAsync();
-
-        return await GetDebateTeamsAsync(debateId);
+            // If still no teams, something else went wrong
+            throw new InvalidOperationException("Failed to create teams due to a database error", ex);
+        }
     }
 
     public async Task<List<TeamReadDto>> GetDebateTeamsAsync(int debateId)

@@ -22,4 +22,29 @@ public class DebateDbContext : DbContext
 
     public DebateDbContext(DbContextOptions<DebateDbContext> options)
         : base(options) { }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Add unique constraint on User.Email to prevent duplicate registrations
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.Email)
+            .IsUnique();
+
+        // Add unique constraint on Team (DebateRoundId, IsPro) to prevent duplicate teams
+        modelBuilder.Entity<Team>()
+            .HasIndex(t => new { t.DebateRoundId, t.IsPro })
+            .IsUnique();
+
+        // Add unique constraint on Vote (DebateRoundId, UserId) to prevent duplicate votes
+        modelBuilder.Entity<Vote>()
+            .HasIndex(v => new { v.DebateRoundId, v.UserId })
+            .IsUnique();
+
+        // Add unique constraint on GroupMember (GroupId, UserId) to prevent duplicate memberships
+        modelBuilder.Entity<GroupMember>()
+            .HasIndex(gm => new { gm.GroupId, gm.UserId })
+            .IsUnique();
+    }
 }
