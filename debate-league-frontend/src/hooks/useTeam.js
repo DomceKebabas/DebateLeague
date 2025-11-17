@@ -68,6 +68,13 @@ export const useTeam = (debateId, userId) => {
     }
   };
 
+  const refresh = async () => {
+    await loadTeams();
+    if (userId) {
+      await loadUserTeam();
+    }
+  };
+
   return {
     teams,
     userTeam,
@@ -75,6 +82,6 @@ export const useTeam = (debateId, userId) => {
     error,
     declineLeadership,
     updateWordUsage,
-    refresh: loadTeams
+    refresh
   };
 };
