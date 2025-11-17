@@ -129,11 +129,11 @@ class SignalRService {
   }
 
   onUserConnected(callback) {
-    this.on('UserConnected', callback);
+    this.on('userConnected', callback);
   }
 
   onUserDisconnected(callback) {
-    this.on('UserDisconnected', callback);
+    this.on('userDisconnected', callback);
   }
 }
 
