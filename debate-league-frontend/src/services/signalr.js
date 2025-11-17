@@ -127,6 +127,14 @@ class SignalRService {
   onMessageReceived(callback) {
     this.on('MessageReceived', callback);
   }
+
+  onUserConnected(callback) {
+    this.on('UserConnected', callback);
+  }
+
+  onUserDisconnected(callback) {
+    this.on('UserDisconnected', callback);
+  }
 }
 
 export const signalRService = new SignalRService();
