@@ -255,30 +255,40 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
 
   const loadDebate = async () => {
     const debates = await api.debates.getActive(groupId);
-    
+
     if (debates.length > 0) {
       const debateData = debates[0];
       setDebate(debateData);
       await loadArguments(debateData.id);
-      
+
       if (debateData.status === 'Active') {
         if (voteCheckedRef.current !== debateData.id) {
           voteCheckedRef.current = debateData.id;
-          
+
           try {
             const votes = await api.debates.getVotes(debateData.id);
             const userVote = votes.find(v => v.userId === user.id);
-            
+
             if (userVote) {
               console.log('User already voted:', userVote);
               setHasVoted(true);
               setVote(userVote.isPro);
-              setPhase('debating');
-              await refreshTeams();
             } else {
               console.log('User has not voted yet');
               setHasVoted(false);
               setVote(null);
+            }
+
+            // Check if teams exist to determine phase
+            try {
+              const teams = await api.teams.getDebateTeams(debateData.id);
+              if (teams && teams.length > 0) {
+                setPhase('debating');
+              } else {
+                setPhase('voting');
+              }
+            } catch (err) {
+              // Teams don't exist yet - stay in voting phase
               setPhase('voting');
             }
           } catch (err) {
@@ -287,17 +297,22 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
             setPhase('voting');
           }
         } else {
-          if (hasVoted) {
-            setPhase('debating');
-            await refreshTeams();
-          } else {
+          // Check teams to determine phase
+          try {
+            const teams = await api.teams.getDebateTeams(debateData.id);
+            if (teams && teams.length > 0) {
+              setPhase('debating');
+            } else {
+              setPhase('voting');
+            }
+          } catch (err) {
             setPhase('voting');
           }
         }
       } else {
         const endDate = new Date(debateData.endDate);
         const now = new Date();
-        
+
         if (endDate < now) {
           setPhase('results');
           loadResult(debateData.id);
@@ -362,8 +377,16 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard })
   const handleCreateTeams = async () => {
     if (!debate) return;
     try {
+      // Create teams from votes
       await api.teams.createFromVotes(debate.id);
+
+      // Initialize the first turn (PRO leader goes first)
+      await api.turns.initializeFirstTurn(debate.id);
+
+      // Refresh teams and turns
       await refreshTeams();
+      await refreshTurns();
+
       setPhase('debating');
     } catch (err) {
       alert('Failed to create teams: ' + err.message);
