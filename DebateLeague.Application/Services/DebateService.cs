@@ -177,9 +177,12 @@ public class DebateService : IDebateService
             .FirstOrDefaultAsync(d => d.Id == debateId);
         
         if (debate == null || debate.Status != DebateStatus.Active)
+        {
+            Console.WriteLine($"Vote failed: Debate {debateId} not found or not active");
             return false;
+        }
 
-        // FIXED: Check if user is a member of the group
+        // Check if user is a member of the group
         var isMember = debate.Group.GroupMembers.Any(gm => gm.UserId == userId);
         if (!isMember)
         {
@@ -187,14 +190,14 @@ public class DebateService : IDebateService
             return false;
         }
 
-        // Check if user already voted
+        // PATAISYTA: Check if user already voted FOR THIS SPECIFIC DEBATE
         var existingVote = await _context.Votes
             .FirstOrDefaultAsync(v => v.DebateRoundId == debateId && v.UserId == userId);
 
         if (existingVote != null)
         {
             Console.WriteLine($"User {userId} already voted for debate {debateId}");
-            return false; // Already voted
+            return false;
         }
 
         // Create a vote
@@ -210,14 +213,6 @@ public class DebateService : IDebateService
         await _context.SaveChangesAsync();
         
         Console.WriteLine($"Vote recorded: User {userId} voted {(isPro ? "PRO" : "CON")} for debate {debateId}");
-        
-        // FIXED: Check if all group members have voted
-        var totalMembers = debate.Group.GroupMembers.Count;
-        var totalVotes = await _context.Votes
-            .Where(v => v.DebateRoundId == debateId)
-            .CountAsync();
-        
-        Console.WriteLine($"Votes: {totalVotes}/{totalMembers}");
         
         return true;
     }
