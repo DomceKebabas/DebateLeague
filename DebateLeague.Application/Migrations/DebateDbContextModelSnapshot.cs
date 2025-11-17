@@ -161,9 +161,10 @@ namespace DebateLeague.Application.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("GroupId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("GroupId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("GroupMembers");
                 });
@@ -363,7 +364,8 @@ namespace DebateLeague.Application.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DebateRoundId");
+                    b.HasIndex("DebateRoundId", "IsPro")
+                        .IsUnique();
 
                     b.ToTable("Teams");
                 });
@@ -478,6 +480,9 @@ namespace DebateLeague.Application.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Email")
+                        .IsUnique();
+
                     b.ToTable("Users");
                 });
 
@@ -502,9 +507,10 @@ namespace DebateLeague.Application.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DebateRoundId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("DebateRoundId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("Votes");
                 });
@@ -634,8 +640,7 @@ namespace DebateLeague.Application.Migrations
                 {
                     b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
                         .WithMany()
-                        .HasForeignKey("DebateRoundId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .HasForeignKey("DebateRoundId");
 
                     b.HasOne("DebateLeague.Domain.Entities.Group", "Group")
                         .WithMany("Messages")
