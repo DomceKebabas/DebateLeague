@@ -34,20 +34,34 @@ public class ArgumentService : IArgumentService
     public async Task<ArgumentReadDto?> CreateArgumentAsync(ArgumentCreateDto dto)
     {
         var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId);
-        
+
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
+
+        // Check if it's the user's turn
+        var isUsersTurn = await _turnService.IsUsersTurnAsync(dto.DebateRoundId, dto.UserId ?? string.Empty);
+        if (!isUsersTurn)
+            throw new InvalidOperationException("It's not your turn to submit an argument");
+
+        // Check if user has already submitted an argument
+        var existingArgument = await _context.Arguments
+            .FirstOrDefaultAsync(a =>
+                a.DebateRoundId == dto.DebateRoundId &&
+                a.UserId == dto.UserId);
+
+        if (existingArgument != null)
+            throw new InvalidOperationException("You have already submitted your argument for this debate");
 
         // Get user's team member info to check word limits
         var teamMember = await _context.TeamMembers
             .Include(tm => tm.Team)
-            .FirstOrDefaultAsync(tm => 
-                tm.UserId == dto.UserId && 
+            .FirstOrDefaultAsync(tm =>
+                tm.UserId == dto.UserId &&
                 tm.Team.DebateRoundId == dto.DebateRoundId);
-        
+
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
-        
+
         // Count words in the argument
         var wordCount = CountWords(dto.Content);
         

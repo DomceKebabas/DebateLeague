@@ -14,6 +14,8 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
   const [inviteUsername, setInviteUsername] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [showJoinWithCode, setShowJoinWithCode] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
 
   useEffect(() => {
     fetchGroups();
@@ -93,6 +95,22 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
     }
   };
 
+  const handleJoinWithCode = async (e) => {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+
+    try {
+      await api.post(`/Invitation/${joinCode}/accept`);
+      setJoinCode('');
+      setShowJoinWithCode(false);
+      await fetchGroups();
+      alert('Successfully joined the group!');
+    } catch (error) {
+      console.error('Failed to join group:', error);
+      alert(error.response?.data?.message || 'Invalid or expired invitation code');
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -126,10 +144,10 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
       </div>
 
       <div className="container mx-auto px-4 py-6">
-        {/* Create Group Button */}
-        <div className="mb-6">
+        {/* Create Group and Join with Code Buttons */}
+        <div className="mb-6 flex gap-4">
           {showCreateGroup ? (
-            <form onSubmit={handleCreateGroup} className="bg-white shadow-md rounded-lg p-4">
+            <form onSubmit={handleCreateGroup} className="bg-white shadow-md rounded-lg p-4 flex-1">
               <input
                 type="text"
                 value={newGroupName}
@@ -163,6 +181,14 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
               Create New Group
             </button>
           )}
+
+          <button
+            onClick={() => setShowJoinWithCode(true)}
+            className="flex items-center gap-2 bg-green-500 text-white px-6 py-3 rounded-lg hover:bg-green-600 transition font-medium shadow-md"
+          >
+            <UserPlus size={20} />
+            Join with Code
+          </button>
         </div>
 
         {/* Groups List */}
@@ -293,6 +319,46 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
               >
                 Close
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Join with Code Modal */}
+        {showJoinWithCode && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-lg p-6 max-w-md w-full">
+              <h3 className="text-xl font-bold text-gray-800 mb-4">Join Group with Code</h3>
+
+              <form onSubmit={handleJoinWithCode}>
+                <p className="text-sm text-gray-600 mb-2">Enter the invitation code:</p>
+                <input
+                  type="text"
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder="Enter invitation code..."
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-blue-500"
+                  autoFocus
+                />
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 bg-green-500 text-white py-2 px-4 rounded-lg hover:bg-green-600 transition"
+                  >
+                    Join Group
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowJoinWithCode(false);
+                      setJoinCode('');
+                    }}
+                    className="px-4 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 transition"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
