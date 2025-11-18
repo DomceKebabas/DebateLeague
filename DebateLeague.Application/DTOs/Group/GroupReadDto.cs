@@ -8,4 +8,6 @@ public class GroupReadDto
     public string OwnerName { get; set; } = string.Empty;
     public int MemberCount { get; set; }
     public DateTime CreatedAt { get; set; }
+    public bool IsOwner { get; set; }
+    public bool IsMember { get; set; }
 }

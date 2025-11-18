@@ -19,9 +19,11 @@ public class GroupController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize]
     public async Task<IActionResult> GetAllGroups()
     {
-        var groups = await _groupService.GetAllGroupsAsync();
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var groups = await _groupService.GetAllGroupsAsync(userId);
         return Ok(groups);
     }
 

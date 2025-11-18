@@ -16,12 +16,20 @@ public class GroupService : IGroupService
         _context = context;
     }
 
-    public async Task<List<GroupReadDto>> GetAllGroupsAsync()
+    public async Task<List<GroupReadDto>> GetAllGroupsAsync(string? userId = null)
     {
-        var groups = await _context.Groups
+        var query = _context.Groups
             .Include(g => g.Owner)
             .Include(g => g.GroupMembers)
-            .ToListAsync();
+            .AsQueryable();
+
+        // Filter to show only groups where user is a member
+        if (!string.IsNullOrEmpty(userId))
+        {
+            query = query.Where(g => g.GroupMembers.Any(gm => gm.UserId == userId));
+        }
+
+        var groups = await query.ToListAsync();
 
         return groups.Select(g => new GroupReadDto
         {
@@ -30,11 +38,13 @@ public class GroupService : IGroupService
             OwnerId = g.OwnerId,
             OwnerName = g.Owner.Username,
             MemberCount = g.GroupMembers.Count,
-            CreatedAt = g.CreatedAt
+            CreatedAt = g.CreatedAt,
+            IsOwner = !string.IsNullOrEmpty(userId) && g.OwnerId == userId,
+            IsMember = !string.IsNullOrEmpty(userId) && g.GroupMembers.Any(gm => gm.UserId == userId)
         }).ToList();
     }
 
-    public async Task<GroupReadDto?> GetGroupByIdAsync(int id)
+    public async Task<GroupReadDto?> GetGroupByIdAsync(int id, string? userId = null)
     {
         var group = await _context.Groups
             .Include(g => g.Owner)
@@ -51,7 +61,9 @@ public class GroupService : IGroupService
             OwnerId = group.OwnerId,
             OwnerName = group.Owner.Username,
             MemberCount = group.GroupMembers.Count,
-            CreatedAt = group.CreatedAt
+            CreatedAt = group.CreatedAt,
+            IsOwner = !string.IsNullOrEmpty(userId) && group.OwnerId == userId,
+            IsMember = !string.IsNullOrEmpty(userId) && group.GroupMembers.Any(gm => gm.UserId == userId)
         };
     }
 
@@ -88,7 +100,9 @@ public class GroupService : IGroupService
             OwnerId = group.OwnerId,
             OwnerName = owner.Username,
             MemberCount = 1,
-            CreatedAt = group.CreatedAt
+            CreatedAt = group.CreatedAt,
+            IsOwner = true,
+            IsMember = true
         };
     }
 
@@ -118,7 +132,9 @@ public class GroupService : IGroupService
             OwnerId = group.OwnerId,
             OwnerName = group.Owner.Username,
             MemberCount = group.GroupMembers.Count,
-            CreatedAt = group.CreatedAt
+            CreatedAt = group.CreatedAt,
+            IsOwner = !string.IsNullOrEmpty(userId) && group.OwnerId == userId,
+            IsMember = !string.IsNullOrEmpty(userId) && group.GroupMembers.Any(gm => gm.UserId == userId)
         };
     }
 
