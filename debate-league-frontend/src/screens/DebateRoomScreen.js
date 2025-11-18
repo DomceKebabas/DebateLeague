@@ -189,7 +189,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
 
       await api.post('/Debate', {
         topic: newDebateTopic,
-        groupId: parseInt(groupId),
+        groupId: String(groupId),
         startDate: startDate.toISOString(),
         endDate: endDate.toISOString(),
       });
