@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AuthProvider } from './contexts/AuthContext';
+import { SignalRProvider } from './contexts/SignalRContext';
 import AuthChecker from './components/AuthChecker';
 import LoginScreen from './screens/LoginScreen';
 import GroupsScreen from './screens/GroupsScreen';
@@ -27,34 +28,36 @@ export default function App() {
 
   return (
     <AuthProvider>
-      <AuthChecker screen={screen} setScreen={setScreen}>
-        {screen === 'login' && (
-          <LoginScreen onNavigate={setScreen} />
-        )}
-        
-        {screen === 'groups' && (
-          <GroupsScreen
-            onNavigate={setScreen}
-            onSelectGroup={navigateToDebate}
-            onViewLeaderboard={navigateToLeaderboard}
-          />
-        )}
-        
-        {screen === 'debate' && selectedGroupId && (
-          <DebateRoomScreen
-            groupId={selectedGroupId}
-            onBack={navigateToGroups}
-            onViewLeaderboard={() => navigateToLeaderboard(selectedGroupId)}
-          />
-        )}
+      <SignalRProvider>
+        <AuthChecker screen={screen} setScreen={setScreen}>
+          {screen === 'login' && (
+            <LoginScreen onNavigate={setScreen} />
+          )}
 
-        {screen === 'leaderboard' && (
-          <LeaderboardScreen
-            groupId={selectedGroupId}
-            onBack={navigateToGroups}
-          />
-        )}
-      </AuthChecker>
+          {screen === 'groups' && (
+            <GroupsScreen
+              onNavigate={setScreen}
+              onSelectGroup={navigateToDebate}
+              onViewLeaderboard={navigateToLeaderboard}
+            />
+          )}
+
+          {screen === 'debate' && selectedGroupId && (
+            <DebateRoomScreen
+              groupId={selectedGroupId}
+              onBack={navigateToGroups}
+              onViewLeaderboard={() => navigateToLeaderboard(selectedGroupId)}
+            />
+          )}
+
+          {screen === 'leaderboard' && (
+            <LeaderboardScreen
+              groupId={selectedGroupId}
+              onBack={navigateToGroups}
+            />
+          )}
+        </AuthChecker>
+      </SignalRProvider>
     </AuthProvider>
   );
 }
