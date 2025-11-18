@@ -2,8 +2,8 @@ import React from 'react';
 import { formatDateTime } from '../../utils/dateFormatter';
 import { MessageSquare, ThumbsUp, ThumbsDown } from 'lucide-react';
 
-const ArgumentList = ({ arguments }) => {
-  if (!arguments || arguments.length === 0) {
+const ArgumentList = ({ arguments: items }) => {
+  if (!items || items.length === 0) {
     return (
       <div className="bg-white shadow-md rounded-lg p-8 text-center">
         <MessageSquare className="mx-auto mb-4 text-gray-400" size={48} />
@@ -16,7 +16,7 @@ const ArgumentList = ({ arguments }) => {
   return (
     <div className="space-y-4">
       <h3 className="text-xl font-bold text-gray-800 mb-4">Arguments</h3>
-      {arguments.map((argument, index) => (
+      {items.map((argument, index) => (
         <div
           key={argument.id || index}
           className={`bg-white shadow-md rounded-lg p-6 border-l-4 ${
