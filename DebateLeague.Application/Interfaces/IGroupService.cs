@@ -5,8 +5,8 @@ namespace DebateLeague.Application.Interfaces;
 
 public interface IGroupService
 {
-    Task<List<GroupReadDto>> GetAllGroupsAsync();
-    Task<GroupReadDto?> GetGroupByIdAsync(int id);
+    Task<List<GroupReadDto>> GetAllGroupsAsync(string? userId = null);
+    Task<GroupReadDto?> GetGroupByIdAsync(int id, string? userId = null);
     Task<GroupReadDto?> CreateGroupAsync(GroupCreateDto dto);
     Task<GroupReadDto?> UpdateGroupAsync(int id, GroupUpdateDto dto, string? userId = null);
     Task<bool> DeleteGroupAsync(int id, string? userId = null);
