@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
-import { Users, Plus, LogOut, UserPlus, Copy, Check, Trash2 } from 'lucide-react';
+import { Users, Plus, LogOut, UserPlus, Trash2 } from 'lucide-react';
 
 const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
   const { user, logout } = useAuth();
@@ -11,9 +11,7 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
   const [showInvite, setShowInvite] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [newGroupName, setNewGroupName] = useState('');
-  const [inviteUsername, setInviteUsername] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
 
   useEffect(() => {
     fetchGroups();
@@ -46,39 +44,22 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
     }
   };
 
-  const handleGenerateInviteCode = async (groupId) => {
-    try {
-      const response = await api.post('/Invitation', { groupId });
-      setInviteCode(response.data.code);
-      setSelectedGroup(groupId);
-      setShowInvite(true);
-    } catch (error) {
-      console.error('Failed to generate invite code:', error);
-      alert('Failed to generate invite code');
-    }
-  };
-
-  const handleInviteByUsername = async (e) => {
+  const handleInviteByEmail = async (e) => {
     e.preventDefault();
-    if (!inviteUsername.trim() || !selectedGroup) return;
+    if (!inviteEmail.trim() || !selectedGroup) return;
 
     try {
-      await api.post('/Invitation/invite-user', {
-        groupId: selectedGroup,
-        username: inviteUsername,
+      await api.post(`/Group/${selectedGroup}/invite`, {
+        userEmail: inviteEmail,
       });
-      setInviteUsername('');
-      alert('Invitation sent successfully!');
+      setInviteEmail('');
+      setShowInvite(false);
+      alert('Member invited successfully!');
+      await fetchGroups(); // Refresh to update member count
     } catch (error) {
-      console.error('Failed to send invitation:', error);
-      alert(error.response?.data?.message || 'Failed to send invitation');
+      console.error('Failed to invite member:', error);
+      alert(error.response?.data?.message || 'Failed to invite member');
     }
-  };
-
-  const handleCopyInviteCode = () => {
-    navigator.clipboard.writeText(inviteCode);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleLeaveGroup = async (groupId) => {
@@ -174,67 +155,73 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {groups.map((group) => (
-              <div
-                key={group.id}
-                className="bg-white shadow-md rounded-lg p-6 hover:shadow-lg transition"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-2">
-                    <Users className="text-blue-500" size={24} />
-                    <h3 className="text-xl font-bold text-gray-800">{group.name}</h3>
+            {groups.map((group) => {
+              const isOwner = group.ownerId === user?.id;
+              return (
+                <div
+                  key={group.id}
+                  className="bg-white shadow-md rounded-lg p-6 hover:shadow-lg transition"
+                >
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <Users className="text-blue-500" size={24} />
+                      <h3 className="text-xl font-bold text-gray-800">{group.name}</h3>
+                    </div>
+                    {isOwner && (
+                      <span className="text-xs bg-yellow-400 text-yellow-900 px-2 py-1 rounded font-semibold">
+                        Owner
+                      </span>
+                    )}
                   </div>
-                  {group.isOwner && (
-                    <span className="text-xs bg-yellow-400 text-yellow-900 px-2 py-1 rounded font-semibold">
-                      Owner
-                    </span>
-                  )}
-                </div>
 
-                <div className="text-sm text-gray-600 mb-4">
-                  <p>Members: {group.memberCount || 0}</p>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Created: {new Date(group.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
+                  <div className="text-sm text-gray-600 mb-4">
+                    <p>Members: {group.memberCount || 0}</p>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Created: {new Date(group.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
 
-                <div className="space-y-2">
-                  <button
-                    onClick={() => onSelectGroup(group.id)}
-                    className="w-full bg-blue-500 text-white py-2 px-4 rounded-lg hover:bg-blue-600 transition"
-                  >
-                    Enter Debate Room
-                  </button>
-
-                  <button
-                    onClick={() => onViewLeaderboard(group.id)}
-                    className="w-full bg-purple-500 text-white py-2 px-4 rounded-lg hover:bg-purple-600 transition"
-                  >
-                    View Leaderboard
-                  </button>
-
-                  {group.isOwner && (
+                  <div className="space-y-2">
                     <button
-                      onClick={() => handleGenerateInviteCode(group.id)}
-                      className="w-full flex items-center justify-center gap-2 bg-green-500 text-white py-2 px-4 rounded-lg hover:bg-green-600 transition"
+                      onClick={() => onSelectGroup(group.id)}
+                      className="w-full bg-blue-500 text-white py-2 px-4 rounded-lg hover:bg-blue-600 transition"
                     >
-                      <UserPlus size={16} />
-                      Invite Members
+                      Enter Debate Room
                     </button>
-                  )}
 
-                  {!group.isOwner && (
                     <button
-                      onClick={() => handleLeaveGroup(group.id)}
-                      className="w-full flex items-center justify-center gap-2 bg-red-500 text-white py-2 px-4 rounded-lg hover:bg-red-600 transition"
+                      onClick={() => onViewLeaderboard(group.id)}
+                      className="w-full bg-purple-500 text-white py-2 px-4 rounded-lg hover:bg-purple-600 transition"
                     >
-                      <Trash2 size={16} />
-                      Leave Group
+                      View Leaderboard
                     </button>
-                  )}
+
+                    {isOwner && (
+                      <button
+                        onClick={() => {
+                          setSelectedGroup(group.id);
+                          setShowInvite(true);
+                        }}
+                        className="w-full flex items-center justify-center gap-2 bg-green-500 text-white py-2 px-4 rounded-lg hover:bg-green-600 transition"
+                      >
+                        <UserPlus size={16} />
+                        Invite Members
+                      </button>
+                    )}
+
+                    {!isOwner && (
+                      <button
+                        onClick={() => handleLeaveGroup(group.id)}
+                        className="w-full flex items-center justify-center gap-2 bg-red-500 text-white py-2 px-4 rounded-lg hover:bg-red-600 transition"
+                      >
+                        <Trash2 size={16} />
+                        Leave Group
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -242,43 +229,25 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
         {showInvite && (
           <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
             <div className="bg-white rounded-lg p-6 max-w-md w-full">
-              <h3 className="text-xl font-bold text-gray-800 mb-4">Invite Members</h3>
+              <h3 className="text-xl font-bold text-gray-800 mb-4">Invite Member to Group</h3>
 
-              {/* Invite by Code */}
-              <div className="mb-6">
-                <p className="text-sm text-gray-600 mb-2">Share this code:</p>
-                <div className="flex gap-2">
+              {/* Invite by Email */}
+              <form onSubmit={handleInviteByEmail} className="mb-4">
+                <p className="text-sm text-gray-600 mb-2">Enter the email address of the user you want to invite:</p>
+                <div className="space-y-3">
                   <input
-                    type="text"
-                    value={inviteCode}
-                    readOnly
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg bg-gray-50"
-                  />
-                  <button
-                    onClick={handleCopyInviteCode}
-                    className="flex items-center gap-2 bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition"
-                  >
-                    {copiedCode ? <Check size={18} /> : <Copy size={18} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Invite by Username */}
-              <form onSubmit={handleInviteByUsername} className="mb-4">
-                <p className="text-sm text-gray-600 mb-2">Or invite by username:</p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={inviteUsername}
-                    onChange={(e) => setInviteUsername(e.target.value)}
-                    placeholder="Enter username..."
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="user@example.com"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    required
                   />
                   <button
                     type="submit"
-                    className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition"
+                    className="w-full bg-green-500 text-white px-4 py-3 rounded-lg hover:bg-green-600 transition font-medium"
                   >
-                    Send
+                    Send Invitation
                   </button>
                 </div>
               </form>
@@ -286,8 +255,7 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
               <button
                 onClick={() => {
                   setShowInvite(false);
-                  setInviteCode('');
-                  setInviteUsername('');
+                  setInviteEmail('');
                 }}
                 className="w-full bg-gray-300 text-gray-700 py-2 px-4 rounded-lg hover:bg-gray-400 transition"
               >

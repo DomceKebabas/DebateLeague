@@ -19,9 +19,14 @@ public class GroupController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize]
     public async Task<IActionResult> GetAllGroups()
     {
-        var groups = await _groupService.GetAllGroupsAsync();
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized(new { message = "Invalid token" });
+
+        var groups = await _groupService.GetUserGroupsAsync(userId);
         return Ok(groups);
     }
 
@@ -141,10 +146,31 @@ public class GroupController : ControllerBase
             return Unauthorized(new { message = "Invalid token" });
 
         var result = await _groupService.RemoveMemberAsync(groupId, userId, requesterId);
-        
+
         if (!result)
             return BadRequest(new { message = "Failed to remove member. You may not have permission" });
 
         return NoContent();
     }
+
+    [HttpPost("{groupId}/invite")]
+    [Authorize]
+    public async Task<IActionResult> InviteMember(int groupId, [FromBody] InviteMemberRequest request)
+    {
+        var requesterId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(requesterId))
+            return Unauthorized(new { message = "Invalid token" });
+
+        var result = await _groupService.InviteMemberAsync(groupId, request.UserEmail, requesterId);
+
+        if (!result)
+            return BadRequest(new { message = "Failed to invite member. User may not exist, already be a member, or you may not have permission" });
+
+        return Ok(new { message = "Member invited successfully" });
+    }
+}
+
+public class InviteMemberRequest
+{
+    public string UserEmail { get; set; } = string.Empty;
 }

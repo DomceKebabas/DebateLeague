@@ -34,17 +34,24 @@ public class ArgumentService : IArgumentService
     public async Task<ArgumentReadDto?> CreateArgumentAsync(ArgumentCreateDto dto)
     {
         var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId);
-        
+
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
+
+        // Check if user has already submitted an argument
+        var existingArgument = await _context.Arguments
+            .FirstOrDefaultAsync(a => a.UserId == dto.UserId && a.DebateRoundId == dto.DebateRoundId);
+
+        if (existingArgument != null)
+            throw new InvalidOperationException("You have already submitted an argument for this debate");
 
         // Get user's team member info to check word limits
         var teamMember = await _context.TeamMembers
             .Include(tm => tm.Team)
-            .FirstOrDefaultAsync(tm => 
-                tm.UserId == dto.UserId && 
+            .FirstOrDefaultAsync(tm =>
+                tm.UserId == dto.UserId &&
                 tm.Team.DebateRoundId == dto.DebateRoundId);
-        
+
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
         
@@ -79,15 +86,8 @@ public class ArgumentService : IArgumentService
         // Update word usage - accumulate instead of overwrite
         teamMember.WordsUsed += wordCount;
         team.TotalWordsUsed += wordCount;
-        
+
         await _context.SaveChangesAsync();
-        
-        // Complete turn
-        var currentTurn = await _turnService.GetCurrentTurnAsync(dto.DebateRoundId);
-        if (currentTurn != null && currentTurn.UserId == dto.UserId)
-        {
-            await _turnService.CompleteTurnAsync(currentTurn.Id);
-        }
 
         // Check if all members have submitted (trigger auto-evaluation)
         // FIXED: Use IServiceScopeFactory to create a new scope with its own DbContext

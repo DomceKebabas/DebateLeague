@@ -34,6 +34,25 @@ public class GroupService : IGroupService
         }).ToList();
     }
 
+    public async Task<List<GroupReadDto>> GetUserGroupsAsync(string userId)
+    {
+        var groups = await _context.Groups
+            .Include(g => g.Owner)
+            .Include(g => g.GroupMembers)
+            .Where(g => g.GroupMembers.Any(gm => gm.UserId == userId))
+            .ToListAsync();
+
+        return groups.Select(g => new GroupReadDto
+        {
+            Id = g.Id,
+            Name = g.Name,
+            OwnerId = g.OwnerId,
+            OwnerName = g.Owner.Username,
+            MemberCount = g.GroupMembers.Count,
+            CreatedAt = g.CreatedAt
+        }).ToList();
+    }
+
     public async Task<GroupReadDto?> GetGroupByIdAsync(int id)
     {
         var group = await _context.Groups
@@ -222,6 +241,41 @@ public class GroupService : IGroupService
             return false;
 
         _context.GroupMembers.Remove(membership);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> InviteMemberAsync(int groupId, string userEmail, string requesterId)
+    {
+        var group = await _context.Groups.FindAsync(groupId);
+        if (group == null)
+            return false;
+
+        // Only owner can invite members
+        if (group.OwnerId != requesterId)
+            return false;
+
+        // Find user by email
+        var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == userEmail);
+        if (user == null)
+            return false;
+
+        // Check if user is already a member
+        var existingMembership = await _context.GroupMembers
+            .FirstOrDefaultAsync(gm => gm.GroupId == groupId && gm.UserId == user.Id);
+
+        if (existingMembership != null)
+            return false; // Already a member
+
+        // Add user to group
+        var membership = new GroupMember
+        {
+            GroupId = groupId,
+            UserId = user.Id,
+            JoinedAt = DateTime.UtcNow
+        };
+
+        _context.GroupMembers.Add(membership);
         await _context.SaveChangesAsync();
         return true;
     }

@@ -216,6 +216,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
 
   const myTeam = teams.find((t) => t.members.some((m) => m.userId === user?.id));
   const myMember = myTeam?.members.find((m) => m.userId === user?.id);
+  const hasSubmittedArgument = debateArguments.some((arg) => arg.userId === user?.id);
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -363,25 +364,11 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
                   ))}
                 </div>
 
-                {!currentTurn && (
-                  <div className="bg-white shadow-md rounded-lg p-6 mb-4 text-center">
-                    <p className="text-gray-600 mb-4">Teams are ready! Initialize turns to begin the debate.</p>
-                    <button
-                      onClick={handleInitializeTurns}
-                      className="bg-blue-500 text-white py-3 px-6 rounded-lg hover:bg-blue-600 transition font-medium"
-                    >
-                      Start Debate
-                    </button>
-                  </div>
-                )}
               </>
             )}
 
-            {/* Current Turn Indicator */}
-            {currentTurn && <TurnIndicator turn={currentTurn} isMyTurn={isMyTurn} />}
-
-            {/* Argument Form (only show if it's user's turn) */}
-            {isMyTurn && myMember && (
+            {/* Argument Form (show if user is a member and hasn't submitted yet) */}
+            {myMember && !hasSubmittedArgument && (
               <ArgumentForm
                 onSubmit={handleArgumentSubmit}
                 wordsAllocated={myMember.wordsAllocated}
@@ -389,6 +376,18 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
                 teamWordsUsed={myTeam.totalWordsUsed}
                 teamWordLimit={myTeam.wordLimit}
               />
+            )}
+
+            {/* Show message if user has already submitted */}
+            {myMember && hasSubmittedArgument && (
+              <div className="bg-green-50 border-2 border-green-500 rounded-lg p-6 mb-4 text-center">
+                <p className="text-green-700 font-semibold text-lg">
+                  ✓ You have submitted your argument
+                </p>
+                <p className="text-gray-600 mt-2">
+                  Waiting for other participants to submit their arguments...
+                </p>
+              </div>
             )}
 
             {/* Arguments List */}
