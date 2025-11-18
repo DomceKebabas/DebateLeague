@@ -17,7 +17,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
   const [debate, setDebate] = useState(null);
   const [teams, setTeams] = useState([]);
   const [currentTurn, setCurrentTurn] = useState(null);
-  const [arguments, setArguments] = useState([]);
+  const [debateArguments, setDebateArguments] = useState([]);
   const [votes, setVotes] = useState([]);
   const [myVote, setMyVote] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -65,10 +65,10 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
         // Fetch arguments
         try {
           const argsRes = await api.get(`/Debate/${activeDebate.id}/arguments`);
-          setArguments(argsRes.data || []);
+          setDebateArguments(argsRes.data || []);
         } catch (err) {
           console.log('No arguments yet');
-          setArguments([]);
+          setDebateArguments([]);
         }
 
         // Fetch votes
@@ -85,7 +85,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
         setDebate(null);
         setTeams([]);
         setCurrentTurn(null);
-        setArguments([]);
+        setDebateArguments([]);
       }
     } catch (error) {
       console.error('Failed to fetch debate data:', error);
@@ -392,7 +392,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
             )}
 
             {/* Arguments List */}
-            <ArgumentList arguments={arguments} />
+            <ArgumentList arguments={debateArguments} />
 
             {/* Chat Section */}
             <ChatPanel groupId={groupId} debateId={debate.id} />
