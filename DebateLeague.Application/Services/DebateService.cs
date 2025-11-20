@@ -22,14 +22,17 @@ public class DebateService : IDebateService
     {
         var query = _context.DebateRounds
             .Include(d => d.Group)
-            .Where(d => d.Status == DebateStatus.Active);
+            // CRITICAL FIX: Include BOTH Active AND Evaluated debates
+            .Where(d => d.Status == DebateStatus.Active || d.Status == DebateStatus.Evaluated);
 
         if (groupId.HasValue)
         {
             query = query.Where(d => d.GroupId == groupId.Value);
         }
 
-        var debates = await query.ToListAsync();
+        var debates = await query
+            .OrderByDescending(d => d.StartDate)
+            .ToListAsync();
 
         return debates.Select(d => new DebateRoundReadDto
         {

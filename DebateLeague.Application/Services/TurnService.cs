@@ -52,6 +52,8 @@ public class TurnService : ITurnService
         _context.Turns.Add(firstTurn);
         await _context.SaveChangesAsync();
 
+        Console.WriteLine($"🎯 Turn initialized for debate {debateId}: User {firstMember.UserId} (Turn #{firstTurn.TurnNumber})");
+
         return MapToDto(firstTurn, firstMember);
     }
 
@@ -97,6 +99,8 @@ public class TurnService : ITurnService
         turn.CompletedAt = DateTime.UtcNow;
         
         await _context.SaveChangesAsync();
+
+        Console.WriteLine($"✅ Turn {turnId} completed for user {turn.TeamMember.UserId}");
 
         await AdvanceToNextTurnAsync(turn.DebateRoundId);
 
@@ -175,7 +179,10 @@ public class TurnService : ITurnService
                 .FirstOrDefault(m => !completedTurnMemberIds.Contains(m.Id));
 
             if (nextMember == null)
+            {
+                Console.WriteLine($"🏁 All turns completed for debate {debateId}");
                 return null; // All members have responded - debate complete
+            }
         }
         
         var timeoutHours = nextMember.IsLeader ? LEADER_TIMEOUT_HOURS : MEMBER_TIMEOUT_HOURS;
@@ -192,6 +199,8 @@ public class TurnService : ITurnService
         _context.Turns.Add(newTurn);
         await _context.SaveChangesAsync();
 
+        Console.WriteLine($"🎯 Advanced to turn {newTurn.TurnNumber} for user {nextMember.UserId}");
+
         return MapToDto(newTurn, nextMember);
     }
 
@@ -204,9 +213,15 @@ public class TurnService : ITurnService
             .FirstOrDefaultAsync();
         
         if (currentTurn == null)
+        {
+            Console.WriteLine($"⚠️ No active turn found for debate {debateId}");
             return false;
+        }
         
-        return currentTurn.TeamMember.UserId == userId;
+        var isUsersTurn = currentTurn.TeamMember.UserId == userId;
+        Console.WriteLine($"🔍 Debate {debateId}: Is {userId}'s turn? {isUsersTurn} (Current turn user: {currentTurn.TeamMember.UserId})");
+        
+        return isUsersTurn;
     }
 
     private TurnReadDto MapToDto(Turn turn, TeamMember member)

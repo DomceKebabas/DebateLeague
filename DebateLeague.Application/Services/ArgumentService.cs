@@ -38,10 +38,12 @@ public class ArgumentService : IArgumentService
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
 
-        // Check if it's the user's turn
+        // CRITICAL: Check if it's the user's turn
         var isUsersTurn = await _turnService.IsUsersTurnAsync(dto.DebateRoundId, dto.UserId ?? string.Empty);
         if (!isUsersTurn)
+        {
             throw new InvalidOperationException("It's not your turn to submit an argument");
+        }
 
         // Check if user has already submitted an argument
         var existingArgument = await _context.Arguments
@@ -103,9 +105,7 @@ public class ArgumentService : IArgumentService
             await _turnService.CompleteTurnAsync(currentTurn.Id);
         }
 
-        // Check if all members have submitted (trigger auto-evaluation)
-        // FIXED: Use IServiceScopeFactory to create a new scope with its own DbContext
-        // This prevents ObjectDisposedException when the HTTP request completes
+        // CRITICAL: Check if all members have submitted and trigger IMMEDIATE evaluation
         _ = Task.Run(async () =>
         {
             try
@@ -116,20 +116,39 @@ public class ArgumentService : IArgumentService
                 var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId, scopedContext);
                 if (allSubmitted)
                 {
-                    Console.WriteLine($"All members submitted for debate {dto.DebateRoundId} - triggering evaluation");
+                    Console.WriteLine($"✅ All members submitted for debate {dto.DebateRoundId} - triggering IMMEDIATE evaluation");
 
                     var debateToEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
                     if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
                     {
                         debateToEval.Status = DebateStatus.Evaluated;
                         await scopedContext.SaveChangesAsync();
-                        Console.WriteLine($"Debate {dto.DebateRoundId} marked for evaluation");
+
+                        // TRIGGER IMMEDIATE EVALUATION
+                        var aiService = scope.ServiceProvider.GetRequiredService<IAIService>();
+                        var leaderboardService = scope.ServiceProvider.GetRequiredService<ILeaderboardService>();
+
+                        Console.WriteLine($"🤖 Starting AI evaluation for debate {dto.DebateRoundId}");
+                        var result = await aiService.EvaluateDebateAsync(dto.DebateRoundId);
+
+                        if (result != null)
+                        {
+                            Console.WriteLine($"✅ Evaluation complete - PRO: {result.ProScore}, CON: {result.ConScore}");
+                            
+                            // Update leaderboard
+                            await leaderboardService.UpdateUserStatsAfterDebateAsync(dto.DebateRoundId);
+                            Console.WriteLine($"✅ Leaderboard updated for debate {dto.DebateRoundId}");
+                        }
+                        else
+                        {
+                            Console.WriteLine($"❌ Evaluation failed for debate {dto.DebateRoundId}");
+                        }
                     }
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Auto-evaluation check failed: {ex.GetType().Name} - {ex.Message}");
+                Console.WriteLine($"❌ Auto-evaluation failed: {ex.GetType().Name} - {ex.Message}");
                 Console.WriteLine($"Stack trace: {ex.StackTrace}");
             }
         });
@@ -151,7 +170,6 @@ public class ArgumentService : IArgumentService
 
     private async Task<bool> CheckAllMembersSubmittedAsync(int debateId, DebateDbContext? context = null)
     {
-        // Use provided context or fall back to instance context
         var dbContext = context ?? _context;
 
         var teams = await dbContext.Teams
@@ -167,6 +185,8 @@ public class ArgumentService : IArgumentService
             .Select(a => a.UserId)
             .Distinct()
             .CountAsync();
+
+        Console.WriteLine($"📊 Debate {debateId}: {submittedCount}/{totalMembers} members submitted");
 
         return submittedCount >= totalMembers;
     }
@@ -205,6 +225,13 @@ public class ArgumentService : IArgumentService
         var debate = await _context.DebateRounds.FindAsync(argument.DebateRoundId);
         if (debate == null || debate.Status != DebateStatus.Active)
             return null;
+
+        // CRITICAL: Check if it's still the user's turn when updating
+        var isUsersTurn = await _turnService.IsUsersTurnAsync(argument.DebateRoundId, userId);
+        if (!isUsersTurn)
+        {
+            throw new InvalidOperationException("You can only update your argument during your turn");
+        }
 
         // Get user's team member info to check word limits
         var teamMember = await _context.TeamMembers
@@ -266,6 +293,13 @@ public class ArgumentService : IArgumentService
         var debate = await _context.DebateRounds.FindAsync(argument.DebateRoundId);
         if (debate == null || debate.Status != DebateStatus.Active)
             return false;
+
+        // CRITICAL: Check if it's the user's turn when deleting
+        var isUsersTurn = await _turnService.IsUsersTurnAsync(argument.DebateRoundId, userId);
+        if (!isUsersTurn)
+        {
+            throw new InvalidOperationException("You can only delete your argument during your turn");
+        }
 
         // Get user's team member info to update word counts
         var teamMember = await _context.TeamMembers
