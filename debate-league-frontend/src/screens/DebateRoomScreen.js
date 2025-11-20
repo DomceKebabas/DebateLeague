@@ -7,7 +7,8 @@ import TurnIndicator from '../components/debates/TurnIndicator';
 import ArgumentForm from '../components/debates/ArgumentForm';
 import ArgumentList from '../components/debates/ArgumentList';
 import ChatPanel from '../components/chat/ChatPanel';
-import { ArrowLeft, Users, Vote, Trophy, RefreshCw } from 'lucide-react';
+import DebateResults from '../components/debates/DebateResults';
+import { ArrowLeft, Users, Vote, Trophy, RefreshCw, Loader } from 'lucide-react';
 import { formatDateTime } from '../utils/dateFormatter';
 
 const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
@@ -17,6 +18,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
   const [debate, setDebate] = useState(null);
   const [teams, setTeams] = useState([]);
   const [currentTurn, setCurrentTurn] = useState(null);
+  const [turnHistory, setTurnHistory] = useState([]);
   const [debateArguments, setDebateArguments] = useState([]);
   const [votes, setVotes] = useState([]);
   const [myVote, setMyVote] = useState(null);
@@ -24,6 +26,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
   const [isMyTurn, setIsMyTurn] = useState(false);
   const [showCreateDebate, setShowCreateDebate] = useState(false);
   const [newDebateTopic, setNewDebateTopic] = useState('');
+  const [showResults, setShowResults] = useState(false);
 
   const fetchDebateData = useCallback(async () => {
     if (!groupId) return;
@@ -33,62 +36,103 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
 
       // Fetch active debates for this group
       const debatesRes = await api.get(`/Debate/active?groupId=${groupId}`);
-      const activeDebates = debatesRes.data;
+      let activeDebates = debatesRes.data || [];
 
-      if (activeDebates && activeDebates.length > 0) {
-        const activeDebate = activeDebates[0];
-        setDebate(activeDebate);
-
-        // Fetch teams
-        try {
-          const teamsRes = await api.get(`/Team/debate/${activeDebate.id}`);
-          setTeams(teamsRes.data || []);
-        } catch (err) {
-          console.log('No teams yet');
-          setTeams([]);
-        }
-
-        // Fetch current turn
-        try {
-          const turnRes = await api.get(`/Turn/debate/${activeDebate.id}/current`);
-          setCurrentTurn(turnRes.data);
-
-          // Check if it's user's turn
-          const myTurnRes = await api.get(`/Turn/debate/${activeDebate.id}/is-my-turn`);
-          setIsMyTurn(myTurnRes.data?.isYourTurn || false);
-        } catch (err) {
-          console.log('No turns yet');
-          setCurrentTurn(null);
-          setIsMyTurn(false);
-        }
-
-        // Fetch arguments
-        try {
-          const argsRes = await api.get(`/Debate/${activeDebate.id}/arguments`);
-          setDebateArguments(argsRes.data || []);
-        } catch (err) {
-          console.log('No arguments yet');
-          setDebateArguments([]);
-        }
-
-        // Fetch votes
-        try {
-          const votesRes = await api.get(`/Debate/${activeDebate.id}/votes`);
-          setVotes(votesRes.data || []);
-          const userVote = votesRes.data?.find((v) => v.userId === user?.id);
-          setMyVote(userVote);
-        } catch (err) {
-          console.log('No votes yet');
-          setVotes([]);
-        }
-      } else {
+      if (activeDebates.length === 0) {
+        console.log('No active debates found');
         setDebate(null);
         setTeams([]);
         setCurrentTurn(null);
+        setTurnHistory([]);
         setDebateArguments([]);
+        setShowResults(false);
+        setLoading(false);
+        return;
+      }
+
+      const activeDebate = activeDebates[0];
+      setDebate(activeDebate);
+
+      console.log(`📊 Debate ${activeDebate.id} status: ${activeDebate.status}`);
+
+      // Check if debate is evaluated
+      if (activeDebate.status === 'Evaluated') {
+        console.log('✅ Debate is evaluated, showing results');
+        setShowResults(true);
+        setLoading(false);
+        return;
+      }
+
+      // Debate is still active
+      setShowResults(false);
+
+      // Fetch teams
+      let fetchedTeams = [];
+      try {
+        const teamsRes = await api.get(`/Team/debate/${activeDebate.id}`);
+        fetchedTeams = teamsRes.data || [];
+        setTeams(fetchedTeams);
+      } catch (err) {
+        console.log('No teams yet');
+        setTeams([]);
+      }
+
+      // Fetch turn history
+      let fetchedTurnHistory = [];
+      try {
+        const turnHistoryRes = await api.get(`/Turn/debate/${activeDebate.id}/history`);
+        fetchedTurnHistory = turnHistoryRes.data || [];
+        setTurnHistory(fetchedTurnHistory);
+        console.log(`📜 Turn history: ${fetchedTurnHistory.length} turns`);
+      } catch (err) {
+        console.log('No turn history yet');
+        setTurnHistory([]);
+      }
+
+      // Fetch current turn
+      try {
+        const turnRes = await api.get(`/Turn/debate/${activeDebate.id}/current`);
+        setCurrentTurn(turnRes.data);
+        console.log(`🎯 Current turn: ${turnRes.data?.username || 'none'}`);
+
+        // Check if it's user's turn
+        const myTurnRes = await api.get(`/Turn/debate/${activeDebate.id}/is-my-turn`);
+        setIsMyTurn(myTurnRes.data?.isYourTurn || false);
+      } catch (err) {
+        console.log('❌ No current turn');
+        setCurrentTurn(null);
+        setIsMyTurn(false);
+      }
+
+      // Fetch arguments
+      let fetchedArguments = [];
+      try {
+        const argsRes = await api.get(`/Debate/${activeDebate.id}/arguments`);
+        fetchedArguments = argsRes.data || [];
+        setDebateArguments(fetchedArguments);
+      } catch (err) {
+        console.log('No arguments yet');
+        setDebateArguments([]);
+      }
+
+      // Fetch votes
+      try {
+        const votesRes = await api.get(`/Debate/${activeDebate.id}/votes`);
+        setVotes(votesRes.data || []);
+        const userVote = votesRes.data?.find((v) => v.userId === user?.id);
+        setMyVote(userVote);
+      } catch (err) {
+        console.log('No votes yet');
+        setVotes([]);
       }
     } catch (error) {
       console.error('Failed to fetch debate data:', error);
+      setDebate(null);
+      setTeams([]);
+      setCurrentTurn(null);
+      setTurnHistory([]);
+      setDebateArguments([]);
+      setShowResults(false);
     } finally {
       setLoading(false);
     }
@@ -103,12 +147,21 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
     if (connection && debate) {
       connection.on('NewArgument', (debateIdReceived) => {
         if (debateIdReceived === debate.id) {
+          console.log('🔔 New argument received, refreshing...');
           fetchDebateData();
         }
       });
 
       connection.on('NewVote', (debateIdReceived) => {
         if (debateIdReceived === debate.id) {
+          console.log('🔔 New vote received, refreshing...');
+          fetchDebateData();
+        }
+      });
+
+      connection.on('DebateResults', (debateIdReceived) => {
+        if (debateIdReceived === debate.id) {
+          console.log('🔔 Debate results available, refreshing...');
           fetchDebateData();
         }
       });
@@ -116,9 +169,45 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
       return () => {
         connection.off('NewArgument');
         connection.off('NewVote');
+        connection.off('DebateResults');
       };
     }
   }, [connection, debate, fetchDebateData]);
+
+  // Check if we should be in evaluation state
+  const isEvaluating = React.useMemo(() => {
+    if (!debate || debate.status !== 'Active' || teams.length === 0) {
+      return false;
+    }
+
+    // If turns have started but there's no current turn, check if all submitted
+    if (turnHistory.length > 0 && !currentTurn) {
+      const totalMembers = teams.reduce((sum, team) => sum + team.members.length, 0);
+      const uniqueSubmitters = new Set(debateArguments.map(arg => arg.userId)).size;
+      
+      console.log(`🔍 Checking evaluation: ${uniqueSubmitters}/${totalMembers} submitted, turnHistory: ${turnHistory.length}, currentTurn: ${currentTurn ? 'exists' : 'null'}`);
+      
+      return uniqueSubmitters >= totalMembers && uniqueSubmitters > 0;
+    }
+
+    return false;
+  }, [debate, teams, turnHistory, currentTurn, debateArguments]);
+
+  // Auto-refresh when debate is active with teams
+  useEffect(() => {
+    if (debate && teams.length > 0 && debate.status === 'Active') {
+      console.log('⏰ Setting up auto-refresh (evaluating:', isEvaluating, ')');
+      const interval = setInterval(() => {
+        console.log('🔄 Auto-refreshing...');
+        fetchDebateData();
+      }, 3000); // Check every 3 seconds
+
+      return () => {
+        console.log('⏰ Clearing auto-refresh interval');
+        clearInterval(interval);
+      };
+    }
+  }, [debate, teams, isEvaluating, fetchDebateData]);
 
   const handleVote = async (isPro) => {
     if (!debate) return;
@@ -185,7 +274,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
     try {
       const startDate = new Date();
       const endDate = new Date();
-      endDate.setDate(endDate.getDate() + 7); // 7 days from now
+      endDate.setDate(endDate.getDate() + 7);
 
       await api.post('/Debate', {
         topic: newDebateTopic,
@@ -292,6 +381,33 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
               </button>
             )}
           </div>
+        ) : showResults ? (
+          /* Show Results */
+          <>
+            <div className="bg-white shadow-md rounded-lg p-6 mb-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h1 className="text-3xl font-bold text-gray-800 mb-3">{debate.topic}</h1>
+                  <div className="flex flex-wrap gap-4 text-sm text-gray-600">
+                    <span className="bg-green-100 text-green-800 px-3 py-1 rounded font-semibold">
+                      ✅ Evaluated
+                    </span>
+                    <span className="bg-gray-100 px-3 py-1 rounded">
+                      Ended: {formatDateTime(debate.endDate)}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowResults(false)}
+                  className="bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 transition"
+                >
+                  View Debate Details
+                </button>
+              </div>
+            </div>
+
+            <DebateResults debateId={debate.id} onBack={() => setShowResults(false)} />
+          </>
         ) : (
           <>
             {/* Debate Header */}
@@ -363,7 +479,21 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
                   ))}
                 </div>
 
-                {!currentTurn && (
+                {/* CRITICAL: Check evaluating state FIRST */}
+                {isEvaluating ? (
+                  <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg rounded-lg p-8 mb-4 text-center animate-pulse">
+                    <Loader className="mx-auto mb-4 animate-spin" size={48} />
+                    <h3 className="text-2xl font-bold mb-2">🤖 AI is Evaluating...</h3>
+                    <p className="text-blue-100">
+                      All arguments have been submitted. Our AI is analyzing the debate and will provide results shortly.
+                    </p>
+                    <div className="mt-4 flex justify-center gap-2">
+                      <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+                      <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+                      <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+                    </div>
+                  </div>
+                ) : turnHistory.length === 0 ? (
                   <div className="bg-white shadow-md rounded-lg p-6 mb-4 text-center">
                     <p className="text-gray-600 mb-4">Teams are ready! Initialize turns to begin the debate.</p>
                     <button
@@ -373,15 +503,15 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
                       Start Debate
                     </button>
                   </div>
-                )}
+                ) : null}
               </>
             )}
 
             {/* Current Turn Indicator */}
-            {currentTurn && <TurnIndicator turn={currentTurn} isMyTurn={isMyTurn} />}
+            {currentTurn && !isEvaluating && <TurnIndicator turn={currentTurn} isMyTurn={isMyTurn} />}
 
             {/* Argument Form (only show if it's user's turn) */}
-            {isMyTurn && myMember && (
+            {isMyTurn && myMember && !isEvaluating && (
               <ArgumentForm
                 onSubmit={handleArgumentSubmit}
                 wordsAllocated={myMember.wordsAllocated}

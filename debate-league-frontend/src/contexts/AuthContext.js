@@ -17,9 +17,9 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check if user is already logged in
-    const storedToken = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
+    // Use sessionStorage instead of localStorage for tab-specific sessions
+    const storedToken = sessionStorage.getItem('token');
+    const storedUser = sessionStorage.getItem('user');
 
     if (storedToken && storedUser) {
       setToken(storedToken);
@@ -33,8 +33,9 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/Auth/login', { email, password });
       const { token: newToken, user: newUser } = response.data;
 
-      localStorage.setItem('token', newToken);
-      localStorage.setItem('user', JSON.stringify(newUser));
+      // Store in sessionStorage (tab-specific)
+      sessionStorage.setItem('token', newToken);
+      sessionStorage.setItem('user', JSON.stringify(newUser));
 
       setToken(newToken);
       setUser(newUser);
@@ -57,8 +58,9 @@ export const AuthProvider = ({ children }) => {
       });
       const { token: newToken, user: newUser } = response.data;
 
-      localStorage.setItem('token', newToken);
-      localStorage.setItem('user', JSON.stringify(newUser));
+      // Store in sessionStorage (tab-specific)
+      sessionStorage.setItem('token', newToken);
+      sessionStorage.setItem('user', JSON.stringify(newUser));
 
       setToken(newToken);
       setUser(newUser);
@@ -73,8 +75,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    sessionStorage.removeItem('token');
+    sessionStorage.removeItem('user');
     setToken(null);
     setUser(null);
   };
