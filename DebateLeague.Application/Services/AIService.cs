@@ -14,7 +14,7 @@ public class AIService : IAIService
     private readonly DebateDbContext _context;
     private readonly IConfiguration _configuration;
     private readonly ILeaderboardService _leaderboardService;
-    private readonly ChatClient _chatClient;
+    private readonly ChatClient? _chatClient;
     private readonly bool _aiEnabled;
     private static readonly Random _random = new Random();
     
@@ -38,11 +38,29 @@ public class AIService : IAIService
             }
         }
     }
+
     public async Task<AIResultReadDto?> EvaluateDebateAsync(int debateRoundId)
     {
+        // CRITICAL FIX: If AI is disabled, create mock evaluation and return early
         if (!_aiEnabled)
         {
-            return CreateMockEvaluation(debateRoundId); // ← Mock duomenys testavimui
+            Console.WriteLine($"⚠️ AI evaluation disabled, creating mock evaluation for debate {debateRoundId}");
+            
+            var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+            
+            // Evaluate individuals with mock data
+            await EvaluateIndividualsAsync(debateRoundId);
+            
+            // Update leaderboard
+            await _leaderboardService.UpdateUserStatsAfterDebateAsync(debateRoundId);
+            
+            return mockResult;
+        }
+
+        // If AI is enabled but client is null, something is wrong
+        if (_chatClient == null)
+        {
+            throw new InvalidOperationException("AI evaluation is enabled but ChatClient is not initialized");
         }
         
         var debate = await _context.DebateRounds
@@ -139,16 +157,30 @@ public class AIService : IAIService
             var userId = userGroup.Key;
             var userArgs = userGroup.ToList();
 
-            var prompt = BuildIndividualEvaluationPrompt(
-                debate.Topic,
-                userArgs,
-                arguments.Where(a => a.UserId != userId).ToList()
-            );
+            // CRITICAL FIX: Use mock data if AI is disabled
+            (int ContentScore, int StructureScore, int StyleScore, int TeamworkScore,
+             string ContentFeedback, string StructureFeedback, string StyleFeedback,
+             string TeamworkFeedback, string Strengths, string ImprovementAreas) evalData;
 
-            var response = await _chatClient.CompleteChatAsync(prompt);
-            var content = response.Value.Content[0].Text;
+            if (!_aiEnabled || _chatClient == null)
+            {
+                // Generate mock evaluation data
+                evalData = GenerateMockIndividualEvaluation(userId);
+            }
+            else
+            {
+                // Use real AI evaluation
+                var prompt = BuildIndividualEvaluationPrompt(
+                    debate.Topic,
+                    userArgs,
+                    arguments.Where(a => a.UserId != userId).ToList()
+                );
 
-            var evalData = ParseIndividualEvaluation(content);
+                var response = await _chatClient.CompleteChatAsync(prompt);
+                var content = response.Value.Content[0].Text;
+
+                evalData = ParseIndividualEvaluation(content);
+            }
 
             var evaluation = new IndividualEvaluation
             {
@@ -233,6 +265,7 @@ public class AIService : IAIService
             ImprovementAreas = evaluation.ImprovementAreas
         };
     }
+
     // PRIVATE HELPER METHODS
 
     private string BuildEvaluationPrompt(string topic, List<Argument> proArgs, List<Argument> conArgs)
@@ -359,22 +392,63 @@ public class AIService : IAIService
             return (200, 100, 100, 100, "", "", "", "", "", "");
         }
     }
-    private AIResultReadDto CreateMockEvaluation(int debateRoundId)
-    {
-        int mockId;
-        lock (_random)
-        {
-            mockId = _random.Next(1, 1000);
-        }
 
-        return new AIResultReadDto
+    // CRITICAL FIX: Changed to async and save to database
+    private async Task<AIResultReadDto> CreateMockEvaluationAsync(int debateRoundId)
+    {
+        // Save mock result to database
+        var result = new AIResult
         {
-            Id = mockId,
             DebateRoundId = debateRoundId,
             ProScore = 650,
             ConScore = 550,
             Summary = "Mock evaluation: PRO team presented stronger arguments with better evidence.",
             CreatedAt = DateTime.UtcNow
         };
+
+        _context.AIResults.Add(result);
+        await _context.SaveChangesAsync();
+
+        return new AIResultReadDto
+        {
+            Id = result.Id,
+            DebateRoundId = result.DebateRoundId,
+            ProScore = result.ProScore,
+            ConScore = result.ConScore,
+            Summary = result.Summary,
+            CreatedAt = result.CreatedAt
+        };
+    }
+
+    // CRITICAL FIX: Generate mock individual evaluation data
+    private (
+        int ContentScore, 
+        int StructureScore, 
+        int StyleScore, 
+        int TeamworkScore,
+        string ContentFeedback,
+        string StructureFeedback,
+        string StyleFeedback,
+        string TeamworkFeedback,
+        string Strengths,
+        string ImprovementAreas
+    ) GenerateMockIndividualEvaluation(string userId)
+    {
+        // Use userId hash to generate consistent random scores for the same user
+        var seed = userId.GetHashCode();
+        var userRandom = new Random(seed);
+
+        return (
+            ContentScore: userRandom.Next(250, 400),
+            StructureScore: userRandom.Next(120, 200),
+            StyleScore: userRandom.Next(120, 200),
+            TeamworkScore: userRandom.Next(120, 200),
+            ContentFeedback: "Mock feedback: Strong logical arguments with good evidence.",
+            StructureFeedback: "Mock feedback: Well-organized and clear presentation.",
+            StyleFeedback: "Mock feedback: Engaging and persuasive language.",
+            TeamworkFeedback: "Mock feedback: Good support for team members.",
+            Strengths: "Strong logic\nClear communication\nGood evidence",
+            ImprovementAreas: "Could address counterarguments more\nVary argument structure"
+        );
     }
 }
