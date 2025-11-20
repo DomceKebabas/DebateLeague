@@ -12,7 +12,6 @@ using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add SignalR with configuration
 builder.Services.AddSignalR(options =>
 {
     options.EnableDetailedErrors = true;
@@ -20,28 +19,25 @@ builder.Services.AddSignalR(options =>
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
 }).AddJsonProtocol(options =>
 {
-    // Ensure camelCase for consistency with REST API
     options.PayloadSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 
-// Add CORS
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:3000") // React default port
+        policy.WithOrigins("http://localhost:3000")
               .AllowAnyHeader()
               .AllowAnyMethod()
-              .AllowCredentials(); // Required for SignalR
+              .AllowCredentials();
     });
 });
 
-// Add services
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
-        // Explicitly set camelCase for REST API (default, but making it explicit)
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
 
@@ -73,7 +69,6 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-// Database
 builder.Services.AddDbContext<DebateDbContext>(opt =>
     opt.UseSqlite("Data Source=debate.db"));
 
@@ -97,7 +92,6 @@ builder.Services.AddAuthentication(options =>
             ClockSkew = TimeSpan.Zero
         };
 
-        // Configure SignalR authentication
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
@@ -117,7 +111,6 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-// Application services
 builder.Services.AddScoped<IDebateService, DebateService>();
 builder.Services.AddScoped<IGroupService, GroupService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
@@ -129,24 +122,23 @@ builder.Services.AddScoped<ITurnService, TurnService>();
 builder.Services.AddScoped<IInvitationService, InvitationService>();
 builder.Services.AddScoped<ILeaderboardService, LeaderboardService>();
 builder.Services.AddScoped<IAIService, AIService>();
+builder.Services.AddScoped<IDebateHubContext, DebateHubContextAdapter>();
 
 builder.Services.AddHostedService<DebateEvaluationBackgroundService>();
 
 var app = builder.Build();
 
-// Configure pipeline
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-app.UseCors("AllowReactApp"); // Must be before UseAuthentication and UseAuthorization
+app.UseCors("AllowReactApp");
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Map SignalR hub
 app.MapHub<DebateHub>("/chathub");
 
 app.MapControllers();

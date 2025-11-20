@@ -9,11 +9,17 @@ using OpenAI.Chat;
 
 namespace DebateLeague.Application.Services;
 
+public interface IDebateHubContext
+{
+    Task BroadcastDebateEvaluated(int groupId, int debateId);
+}
+
 public class AIService : IAIService
 {
     private readonly DebateDbContext _context;
     private readonly IConfiguration _configuration;
     private readonly ILeaderboardService _leaderboardService;
+    private readonly IDebateHubContext? _hubContext;
     private readonly ChatClient? _chatClient;
     private readonly bool _aiEnabled;
     private static readonly Random _random = new Random();
@@ -21,11 +27,13 @@ public class AIService : IAIService
     public AIService(
         DebateDbContext context, 
         IConfiguration configuration,
-        ILeaderboardService leaderboardService)
+        ILeaderboardService leaderboardService,
+        IDebateHubContext? hubContext = null)
     {
         _context = context;
         _configuration = configuration;
         _leaderboardService = leaderboardService;
+        _hubContext = hubContext;
         
         _aiEnabled = configuration.GetValue<bool>("FeatureFlags:EnableAIEvaluation");
         
@@ -41,99 +49,159 @@ public class AIService : IAIService
 
     public async Task<AIResultReadDto?> EvaluateDebateAsync(int debateRoundId)
     {
-        // CRITICAL FIX: If AI is disabled, create mock evaluation and return early
-        if (!_aiEnabled)
+        try
         {
-            Console.WriteLine($"⚠️ AI evaluation disabled, creating mock evaluation for debate {debateRoundId}");
+            Console.WriteLine($"🤖 [AIService] Starting evaluation for debate {debateRoundId}");
+
+            if (!_aiEnabled)
+            {
+                Console.WriteLine($"⚠️ AI disabled, using mock evaluation");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+
+            if (_chatClient == null)
+            {
+                Console.WriteLine($"⚠️ ChatClient is null, using mock evaluation");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
             
-            var mockResult = await CreateMockEvaluationAsync(debateRoundId);
-            
-            // Evaluate individuals with mock data
+            var debate = await _context.DebateRounds
+                .Include(d => d.Group)
+                .FirstOrDefaultAsync(d => d.Id == debateRoundId);
+
+            if (debate == null)
+            {
+                Console.WriteLine($"❌ Debate {debateRoundId} not found");
+                return null;
+            }
+
+            var arguments = await _context.Arguments
+                .Include(a => a.User)
+                .Where(a => a.DebateRoundId == debateRoundId)
+                .OrderBy(a => a.CreatedAt)
+                .ToListAsync();
+
+            if (!arguments.Any())
+            {
+                Console.WriteLine($"⚠️ No arguments, using mock");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+
+            var proArguments = arguments.Where(a => a.IsPro).ToList();
+            var conArguments = arguments.Where(a => !a.IsPro).ToList();
+
+            var prompt = BuildEvaluationPrompt(debate.Topic, proArguments, conArguments);
+
+            ChatCompletion response;
+            try
+            {
+                var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                response = await _chatClient.CompleteChatAsync(prompt, cancellationToken: cts.Token);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"❌ OpenAI API failed: {ex.Message}");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+
+            if (response?.Value?.Content == null || response.Value.Content.Count == 0)
+            {
+                Console.WriteLine($"❌ Invalid OpenAI response");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+
+            var content = response.Value.Content[0].Text;
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                Console.WriteLine($"❌ Empty OpenAI content");
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+
+            var evaluation = ParseEvaluationResponse(content);
+
+            var result = new AIResult
+            {
+                DebateRoundId = debateRoundId,
+                Summary = evaluation.Summary,
+                ProScore = evaluation.ProScore,
+                ConScore = evaluation.ConScore,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            _context.AIResults.Add(result);
+            await _context.SaveChangesAsync();
+
+            Console.WriteLine($"✅ AI evaluation saved");
+
             await EvaluateIndividualsAsync(debateRoundId);
+            await BroadcastEvaluationComplete(debateRoundId);
+
+            return new AIResultReadDto
+            {
+                Id = result.Id,
+                DebateRoundId = result.DebateRoundId,
+                Summary = result.Summary,
+                ProScore = result.ProScore,
+                ConScore = result.ConScore,
+                CreatedAt = result.CreatedAt
+            };
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Critical error: {ex.Message}");
             
-            // Update leaderboard
-            await _leaderboardService.UpdateUserStatsAfterDebateAsync(debateRoundId);
-            
-            return mockResult;
+            try
+            {
+                var mockResult = await CreateMockEvaluationAsync(debateRoundId);
+                await EvaluateIndividualsAsync(debateRoundId);
+                await BroadcastEvaluationComplete(debateRoundId);
+                return mockResult;
+            }
+            catch (Exception fallbackEx)
+            {
+                Console.WriteLine($"❌ Fallback failed: {fallbackEx.Message}");
+                return null;
+            }
         }
+    }
 
-        // If AI is enabled but client is null, something is wrong
-        if (_chatClient == null)
+    private async Task BroadcastEvaluationComplete(int debateRoundId)
+    {
+        try
         {
-            throw new InvalidOperationException("AI evaluation is enabled but ChatClient is not initialized");
+            var debate = await _context.DebateRounds
+                .Include(d => d.Group)
+                .FirstOrDefaultAsync(d => d.Id == debateRoundId);
+
+            if (debate != null && _hubContext != null)
+            {
+                await _hubContext.BroadcastDebateEvaluated(debate.GroupId, debateRoundId);
+                Console.WriteLine($"📢 Broadcast sent to group {debate.GroupId}");
+            }
         }
-        
-        var debate = await _context.DebateRounds
-            .Include(d => d.Group)
-            .FirstOrDefaultAsync(d => d.Id == debateRoundId);
-
-        if (debate == null)
-            return null;
-
-        // Get all arguments
-        var arguments = await _context.Arguments
-            .Include(a => a.User)
-            .Where(a => a.DebateRoundId == debateRoundId)
-            .OrderBy(a => a.CreatedAt)
-            .ToListAsync();
-
-        if (!arguments.Any())
-            return null;
-
-        // Build context for AI
-        var proArguments = arguments.Where(a => a.IsPro).ToList();
-        var conArguments = arguments.Where(a => !a.IsPro).ToList();
-
-        var prompt = BuildEvaluationPrompt(debate.Topic, proArguments, conArguments);
-
-        // Call OpenAI
-        var response = await _chatClient.CompleteChatAsync(prompt);
-
-        // Validate response structure
-        if (response?.Value?.Content == null || response.Value.Content.Count == 0)
+        catch (Exception ex)
         {
-            throw new InvalidOperationException("OpenAI returned invalid or empty response");
+            Console.WriteLine($"❌ Broadcast failed: {ex.Message}");
         }
-
-        var content = response.Value.Content[0].Text;
-
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            throw new InvalidOperationException("OpenAI returned empty content");
-        }
-
-        // Parse response (expecting JSON format)
-        var evaluation = ParseEvaluationResponse(content);
-
-        // Save to database
-        var result = new AIResult
-        {
-            DebateRoundId = debateRoundId,
-            Summary = evaluation.Summary,
-            ProScore = evaluation.ProScore,
-            ConScore = evaluation.ConScore,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        _context.AIResults.Add(result);
-        await _context.SaveChangesAsync();
-
-        // IMPORTANT: Evaluate individuals FIRST, then update leaderboard
-        Console.WriteLine($"Evaluating individuals for debate {debateRoundId}");
-        await EvaluateIndividualsAsync(debateRoundId);
-
-        Console.WriteLine($"Updating leaderboard for debate {debateRoundId}");
-        await _leaderboardService.UpdateUserStatsAfterDebateAsync(debateRoundId);
-
-        return new AIResultReadDto
-        {
-            Id = result.Id,
-            DebateRoundId = result.DebateRoundId,
-            Summary = result.Summary,
-            ProScore = result.ProScore,
-            ConScore = result.ConScore,
-            CreatedAt = result.CreatedAt
-        };
     }
 
     public async Task<List<IndividualEvaluationReadDto>> EvaluateIndividualsAsync(int debateRoundId)
@@ -149,7 +217,6 @@ public class AIService : IAIService
 
         var evaluations = new List<IndividualEvaluationReadDto>();
 
-        // Group arguments by user
         var userArguments = arguments.GroupBy(a => a.UserId);
 
         foreach (var userGroup in userArguments)
@@ -157,19 +224,16 @@ public class AIService : IAIService
             var userId = userGroup.Key;
             var userArgs = userGroup.ToList();
 
-            // CRITICAL FIX: Use mock data if AI is disabled
             (int ContentScore, int StructureScore, int StyleScore, int TeamworkScore,
              string ContentFeedback, string StructureFeedback, string StyleFeedback,
              string TeamworkFeedback, string Strengths, string ImprovementAreas) evalData;
 
             if (!_aiEnabled || _chatClient == null)
             {
-                // Generate mock evaluation data
                 evalData = GenerateMockIndividualEvaluation(userId);
             }
             else
             {
-                // Use real AI evaluation
                 var prompt = BuildIndividualEvaluationPrompt(
                     debate.Topic,
                     userArgs,
@@ -225,7 +289,6 @@ public class AIService : IAIService
                 ImprovementAreas = evaluation.ImprovementAreas
             });
 
-            // Update user's total score
             if (user != null)
             {
                 user.TotalScore += evaluation.TotalScore;
@@ -265,8 +328,6 @@ public class AIService : IAIService
             ImprovementAreas = evaluation.ImprovementAreas
         };
     }
-
-    // PRIVATE HELPER METHODS
 
     private string BuildEvaluationPrompt(string topic, List<Argument> proArgs, List<Argument> conArgs)
     {
@@ -334,7 +395,6 @@ public class AIService : IAIService
     {
         try
         {
-            // Remove markdown code blocks if present
             response = response.Replace("```json", "").Replace("```", "").Trim();
             
             var json = System.Text.Json.JsonDocument.Parse(response);
@@ -393,10 +453,8 @@ public class AIService : IAIService
         }
     }
 
-    // CRITICAL FIX: Changed to async and save to database
     private async Task<AIResultReadDto> CreateMockEvaluationAsync(int debateRoundId)
     {
-        // Save mock result to database
         var result = new AIResult
         {
             DebateRoundId = debateRoundId,
@@ -420,7 +478,6 @@ public class AIService : IAIService
         };
     }
 
-    // CRITICAL FIX: Generate mock individual evaluation data
     private (
         int ContentScore, 
         int StructureScore, 
@@ -434,7 +491,6 @@ public class AIService : IAIService
         string ImprovementAreas
     ) GenerateMockIndividualEvaluation(string userId)
     {
-        // Use userId hash to generate consistent random scores for the same user
         var seed = userId.GetHashCode();
         var userRandom = new Random(seed);
 

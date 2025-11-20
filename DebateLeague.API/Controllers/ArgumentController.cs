@@ -28,7 +28,6 @@ public class ArgumentController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        // Override userId with authenticated user
         dto.UserId = userId;
 
         var argument = await _argumentService.CreateArgumentAsync(dto);
