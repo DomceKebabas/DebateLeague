@@ -158,7 +158,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
     } finally {
       setLoading(false);
     }
-  }, [groupId, user, evaluationStartTime]);
+  }, [groupId, user]);
 
   useEffect(() => {
     fetchDebateData();
@@ -209,20 +209,16 @@ useEffect(() => {
   }
 
   // DON'T auto-refresh if:
-  // - No debate
-  // - Debate is evaluated (results shown)
-  // - No teams yet
   if (!debate || debate.status === 'Evaluated' || showResults || teams.length === 0) {
     return;
   }
 
-  // PATAISYTA: Refresh ONLY when all submitted, otherwise NO auto-refresh
+  // PATAISYTA: Refresh ONLY when all submitted
   if (!allMembersSubmitted) {
-    return; // DON'T auto-refresh during normal debate
+    return;
   }
 
-  // Fast refresh only when waiting for evaluation
-  const refreshInterval = 2000;
+  const refreshInterval = 3000; // Padidinkite į 3 sekundes
   
   console.log(`⏰ Auto-refresh every ${refreshInterval}ms (waiting for evaluation)`);
   
@@ -238,7 +234,8 @@ useEffect(() => {
       refreshIntervalRef.current = null;
     }
   };
-}, [debate, teams, allMembersSubmitted, showResults, fetchDebateData]);
+}, [debate?.id, debate?.status, teams.length, allMembersSubmitted, showResults, fetchDebateData]);
+// SVARBU: naudokite debate?.id ir debate?.status vietoj debate
 
   const handleVote = async (isPro) => {
     if (!debate) return;

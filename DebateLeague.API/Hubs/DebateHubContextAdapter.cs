@@ -1,8 +1,7 @@
-﻿using DebateLeague.API.Hubs;
-using DebateLeague.Application.Services;
+﻿using DebateLeague.Application.Services;
 using Microsoft.AspNetCore.SignalR;
 
-namespace DebateLeague.API.Services;
+namespace DebateLeague.API.Hubs;
 
 public class DebateHubContextAdapter : IDebateHubContext
 {
