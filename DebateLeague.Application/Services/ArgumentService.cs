@@ -121,9 +121,8 @@ public class ArgumentService : IArgumentService
                     var debateToEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
                     if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
                     {
-                        debateToEval.Status = DebateStatus.Evaluated;
-                        await scopedContext.SaveChangesAsync();
-
+                        // PATAISYTA: DON'T change status yet, only after successful evaluation
+                        
                         // TRIGGER IMMEDIATE EVALUATION
                         var aiService = scope.ServiceProvider.GetRequiredService<IAIService>();
                         var leaderboardService = scope.ServiceProvider.GetRequiredService<ILeaderboardService>();
@@ -134,6 +133,15 @@ public class ArgumentService : IArgumentService
                         if (result != null)
                         {
                             Console.WriteLine($"✅ Evaluation complete - PRO: {result.ProScore}, CON: {result.ConScore}");
+                            
+                            // PATAISYTA: Change status to Evaluated ONLY after successful evaluation
+                            var debateAfterEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
+                            if (debateAfterEval != null)
+                            {
+                                debateAfterEval.Status = DebateStatus.Evaluated;
+                                await scopedContext.SaveChangesAsync();
+                                Console.WriteLine($"✅ Debate {dto.DebateRoundId} status changed to Evaluated");
+                            }
                             
                             // Update leaderboard
                             await leaderboardService.UpdateUserStatsAfterDebateAsync(dto.DebateRoundId);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSignalR } from '../contexts/SignalRContext';
 import api from '../services/api';
@@ -27,6 +27,10 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
   const [showCreateDebate, setShowCreateDebate] = useState(false);
   const [newDebateTopic, setNewDebateTopic] = useState('');
   const [showResults, setShowResults] = useState(false);
+  
+  // PATAISYTA: Track if all members submitted for faster refresh
+  const [allMembersSubmitted, setAllMembersSubmitted] = useState(false);
+  const refreshIntervalRef = useRef(null);
 
   const fetchDebateData = useCallback(async () => {
     if (!groupId) return;
@@ -46,6 +50,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
         setTurnHistory([]);
         setDebateArguments([]);
         setShowResults(false);
+        setAllMembersSubmitted(false);
         setLoading(false);
         return;
       }
@@ -55,10 +60,11 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
 
       console.log(`📊 Debate ${activeDebate.id} status: ${activeDebate.status}`);
 
-      // Check if debate is evaluated
+      // PATAISYTA: Check if debate is evaluated
       if (activeDebate.status === 'Evaluated') {
         console.log('✅ Debate is evaluated, showing results');
         setShowResults(true);
+        setAllMembersSubmitted(false);
         setLoading(false);
         return;
       }
@@ -125,6 +131,19 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
         console.log('No votes yet');
         setVotes([]);
       }
+
+      // PATAISYTA: Check if all members submitted
+      if (fetchedTeams.length > 0) {
+        const totalMembers = fetchedTeams.reduce((sum, team) => sum + team.members.length, 0);
+        const uniqueSubmitters = new Set(fetchedArguments.map(arg => arg.userId)).size;
+        const allSubmitted = uniqueSubmitters >= totalMembers && totalMembers > 0;
+        
+        console.log(`🔍 All submitted check: ${uniqueSubmitters}/${totalMembers} = ${allSubmitted}`);
+        setAllMembersSubmitted(allSubmitted);
+      } else {
+        setAllMembersSubmitted(false);
+      }
+
     } catch (error) {
       console.error('Failed to fetch debate data:', error);
       setDebate(null);
@@ -133,6 +152,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
       setTurnHistory([]);
       setDebateArguments([]);
       setShowResults(false);
+      setAllMembersSubmitted(false);
     } finally {
       setLoading(false);
     }
@@ -174,40 +194,36 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
     }
   }, [connection, debate, fetchDebateData]);
 
-  // Check if we should be in evaluation state
-  const isEvaluating = React.useMemo(() => {
-    if (!debate || debate.status !== 'Active' || teams.length === 0) {
-      return false;
-    }
-
-    // If turns have started but there's no current turn, check if all submitted
-    if (turnHistory.length > 0 && !currentTurn) {
-      const totalMembers = teams.reduce((sum, team) => sum + team.members.length, 0);
-      const uniqueSubmitters = new Set(debateArguments.map(arg => arg.userId)).size;
-      
-      console.log(`🔍 Checking evaluation: ${uniqueSubmitters}/${totalMembers} submitted, turnHistory: ${turnHistory.length}, currentTurn: ${currentTurn ? 'exists' : 'null'}`);
-      
-      return uniqueSubmitters >= totalMembers && uniqueSubmitters > 0;
-    }
-
-    return false;
-  }, [debate, teams, turnHistory, currentTurn, debateArguments]);
-
-  // Auto-refresh when debate is active with teams
+  // PATAISYTA: Adaptive auto-refresh based on state
   useEffect(() => {
-    if (debate && teams.length > 0 && debate.status === 'Active') {
-      console.log('⏰ Setting up auto-refresh (evaluating:', isEvaluating, ')');
-      const interval = setInterval(() => {
-        console.log('🔄 Auto-refreshing...');
-        fetchDebateData();
-      }, 3000); // Check every 3 seconds
-
-      return () => {
-        console.log('⏰ Clearing auto-refresh interval');
-        clearInterval(interval);
-      };
+    // Clear any existing interval
+    if (refreshIntervalRef.current) {
+      clearInterval(refreshIntervalRef.current);
+      refreshIntervalRef.current = null;
     }
-  }, [debate, teams, isEvaluating, fetchDebateData]);
+
+    if (!debate || debate.status !== 'Active' || teams.length === 0) {
+      return;
+    }
+
+    // PATAISYTA: If all members submitted, refresh FASTER (every 1 second) to catch evaluation completion
+    const refreshInterval = allMembersSubmitted ? 1000 : 3000;
+    
+    console.log(`⏰ Setting up auto-refresh every ${refreshInterval}ms (allSubmitted: ${allMembersSubmitted})`);
+    
+    refreshIntervalRef.current = setInterval(() => {
+      console.log('🔄 Auto-refreshing...');
+      fetchDebateData();
+    }, refreshInterval);
+
+    return () => {
+      if (refreshIntervalRef.current) {
+        console.log('⏰ Clearing auto-refresh interval');
+        clearInterval(refreshIntervalRef.current);
+        refreshIntervalRef.current = null;
+      }
+    };
+  }, [debate, teams, allMembersSubmitted, fetchDebateData]);
 
   const handleVote = async (isPro) => {
     if (!debate) return;
@@ -479,13 +495,16 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
                   ))}
                 </div>
 
-                {/* CRITICAL: Check evaluating state FIRST */}
-                {isEvaluating ? (
+                {/* PATAISYTA: Show evaluating state when all submitted */}
+                {allMembersSubmitted && !currentTurn ? (
                   <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg rounded-lg p-8 mb-4 text-center animate-pulse">
                     <Loader className="mx-auto mb-4 animate-spin" size={48} />
                     <h3 className="text-2xl font-bold mb-2">🤖 AI is Evaluating...</h3>
-                    <p className="text-blue-100">
+                    <p className="text-blue-100 mb-4">
                       All arguments have been submitted. Our AI is analyzing the debate and will provide results shortly.
+                    </p>
+                    <p className="text-sm text-blue-200">
+                      This usually takes 10-30 seconds. The page will refresh automatically.
                     </p>
                     <div className="mt-4 flex justify-center gap-2">
                       <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
@@ -508,10 +527,10 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
             )}
 
             {/* Current Turn Indicator */}
-            {currentTurn && !isEvaluating && <TurnIndicator turn={currentTurn} isMyTurn={isMyTurn} />}
+            {currentTurn && !allMembersSubmitted && <TurnIndicator turn={currentTurn} isMyTurn={isMyTurn} />}
 
             {/* Argument Form (only show if it's user's turn) */}
-            {isMyTurn && myMember && !isEvaluating && (
+            {isMyTurn && myMember && !allMembersSubmitted && (
               <ArgumentForm
                 onSubmit={handleArgumentSubmit}
                 wordsAllocated={myMember.wordsAllocated}
