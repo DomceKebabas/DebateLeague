@@ -1,4 +1,5 @@
 using System.Text;
+using DebateLeague.API.Auth;
 using DebateLeague.API.Hubs;
 using DebateLeague.Application;
 using DebateLeague.Infrastructure.Options;
@@ -117,6 +118,8 @@ builder.Services.AddAuthorization();
 
 // API-layer adapters for Application ports
 builder.Services.AddScoped<IDebateNotifier, SignalRDebateNotifier>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 var app = builder.Build();
 

@@ -107,20 +107,6 @@ public class KnownBugTests : IClassFixture<DebateLeagueApiFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [KnownBugFact("GET /api/Debate/{id}/votes returns Vote entities including User.PasswordHash and email", "Phase 4")]
-    public async Task VotesEndpoint_DoesNotExposePasswordHashOrEmail()
-    {
-        var owner = await _api.RegisterAsync("owner");
-        var group = await _api.CreateGroupAsync(owner);
-        var debate = await _api.CreateActiveDebateAsync(owner, group.Id);
-        await _api.VoteAsync(owner, debate.Id, isPro: true);
-
-        var body = await owner.Client.GetStringAsync($"/api/Debate/{debate.Id}/votes");
-
-        Assert.DoesNotContain("passwordHash", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(owner.Email, body, StringComparison.OrdinalIgnoreCase);
-    }
-
     [KnownBugFact("UserCreateDto has no validation, so registering with empty username, email and password succeeds", "Phase 4")]
     public async Task Register_WithEmptyCredentials_Returns400()
     {

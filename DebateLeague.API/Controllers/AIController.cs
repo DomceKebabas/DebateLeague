@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.Interfaces;
+﻿using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,9 +9,11 @@ namespace DebateLeague.API.Controllers;
 public class AIController : ControllerBase
 {
     private readonly IDebateEvaluationService _evaluationService;
+    private readonly ICurrentUser _currentUser;
 
-    public AIController(IDebateEvaluationService evaluationService)
+    public AIController(IDebateEvaluationService evaluationService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _evaluationService = evaluationService;
     }
 
@@ -25,7 +26,7 @@ public class AIController : ControllerBase
     [Authorize]
     public async Task<IActionResult> EvaluateDebate(int debateId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 

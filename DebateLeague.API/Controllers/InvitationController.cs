@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Invitation;
+﻿using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -12,9 +11,11 @@ namespace DebateLeague.API.Controllers;
 public class InvitationController : ControllerBase
 {
     private readonly IInvitationService _invitationService;
+    private readonly ICurrentUser _currentUser;
 
-    public InvitationController(IInvitationService invitationService)
+    public InvitationController(IInvitationService invitationService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _invitationService = invitationService;
     }
 
@@ -22,7 +23,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CreateInvitation([FromBody] InvitationCreateDto dto)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
         
@@ -46,7 +47,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> AcceptInvitation(string code)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
         
@@ -62,7 +63,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> RevokeInvitation(string code)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
@@ -78,7 +79,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> InviteByUsername([FromBody] InviteUserRequest request)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 

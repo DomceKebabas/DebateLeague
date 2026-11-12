@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.Interfaces;
+﻿using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,9 +9,11 @@ namespace DebateLeague.API.Controllers;
 public class TeamController : ControllerBase
 {
     private readonly ITeamService _teamService;
+    private readonly ICurrentUser _currentUser;
 
-    public TeamController(ITeamService teamService)
+    public TeamController(ITeamService teamService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _teamService = teamService;
     }
 
@@ -43,7 +44,7 @@ public class TeamController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetMyTeam(int debateId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
@@ -59,7 +60,7 @@ public class TeamController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeclineLeadership(int teamId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 

@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.DebateRound;
+﻿using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,9 +10,11 @@ namespace DebateLeague.API.Controllers;
 public class DebateController : ControllerBase
 {
     private readonly IDebateService _debateService;
+    private readonly ICurrentUser _currentUser;
 
-    public DebateController(IDebateService debateService)
+    public DebateController(IDebateService debateService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _debateService = debateService;
     }
 
@@ -42,7 +43,7 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -61,7 +62,7 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -77,7 +78,7 @@ public class DebateController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteDebate(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -96,7 +97,7 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 

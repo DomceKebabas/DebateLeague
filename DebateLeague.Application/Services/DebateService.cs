@@ -2,6 +2,7 @@
 using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.DTOs.DebateRound;
+using DebateLeague.Application.DTOs.Vote;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Enums;
@@ -254,11 +255,21 @@ public class DebateService : IDebateService
         };
     }
 
-    public async Task<List<Vote>> GetDebateVotesAsync(int debateId)
+    public async Task<List<VoteReadDto>> GetDebateVotesAsync(int debateId)
     {
+        // Project to a DTO: returning Vote entities serialized User.PasswordHash and Email.
         return await _context.Votes
-            .Include(v => v.User)
             .Where(v => v.DebateRoundId == debateId)
+            .OrderBy(v => v.VotedAt)
+            .Select(v => new VoteReadDto
+            {
+                Id = v.Id,
+                DebateRoundId = v.DebateRoundId,
+                UserId = v.UserId,
+                Username = v.User.Username,
+                IsPro = v.IsPro,
+                VotedAt = v.VotedAt
+            })
             .ToListAsync();
     }
 }

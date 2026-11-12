@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Group;
+﻿using DebateLeague.Application.DTOs.Group;
 using DebateLeague.Application.DTOs.GroupMember;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -12,9 +11,11 @@ namespace DebateLeague.API.Controllers;
 public class GroupController : ControllerBase
 {
     private readonly IGroupService _groupService;
+    private readonly ICurrentUser _currentUser;
 
-    public GroupController(IGroupService groupService)
+    public GroupController(IGroupService groupService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _groupService = groupService;
     }
 
@@ -22,7 +23,7 @@ public class GroupController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetAllGroups()
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         var groups = await _groupService.GetAllGroupsAsync(userId);
         return Ok(groups);
     }
@@ -45,7 +46,7 @@ public class GroupController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -67,7 +68,7 @@ public class GroupController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -83,7 +84,7 @@ public class GroupController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteGroup(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -99,7 +100,7 @@ public class GroupController : ControllerBase
     [Authorize]
     public async Task<IActionResult> JoinGroup(int groupId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -115,7 +116,7 @@ public class GroupController : ControllerBase
     [Authorize]
     public async Task<IActionResult> LeaveGroup(int groupId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -138,7 +139,7 @@ public class GroupController : ControllerBase
     [Authorize]
     public async Task<IActionResult> RemoveMember(int groupId, string userId)
     {
-        var requesterId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var requesterId = _currentUser.UserId;
         if (string.IsNullOrEmpty(requesterId))
             return Unauthorized(new { message = "Invalid token" });
 

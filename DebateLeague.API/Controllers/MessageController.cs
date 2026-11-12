@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Message;
+﻿using DebateLeague.Application.DTOs.Message;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,9 +11,11 @@ public class MessageController : ControllerBase
 {
     private readonly IMessageService _messageService;
     private readonly IDebateNotifier _notifier;
+    private readonly ICurrentUser _currentUser;
 
-    public MessageController(IMessageService messageService, IDebateNotifier notifier)
+    public MessageController(IMessageService messageService, IDebateNotifier notifier, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _messageService = messageService;
         _notifier = notifier;
     }
@@ -56,7 +57,7 @@ public class MessageController : ControllerBase
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var userId = _currentUser.UserId;
             if (string.IsNullOrEmpty(userId))
                 return Unauthorized(new { message = "Invalid token" });
 
@@ -92,7 +93,7 @@ public class MessageController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteMessage(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
