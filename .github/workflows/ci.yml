@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Restore
+        run: dotnet restore DebateLeague.sln
+
+      - name: Build
+        run: dotnet build DebateLeague.sln --configuration Release --no-restore
+
+      - name: Test
+        # Integration tests boot the API in-process against a temp SQLite DB with mock AI.
+        # Known-bug tests are skipped unless RUN_KNOWN_BUGS=1.
+        run: >
+          dotnet test DebateLeague.sln --configuration Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+          --collect "XPlat Code Coverage"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: TestResults/
+
+  frontend:
+    name: Frontend (build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: debate-league-frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: debate-league-frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        # CRA treats lint warnings as errors when CI=true. Existing react-hooks/exhaustive-deps
+        # warnings are fixed in Phase 6 (Vite migration); until then, don't fail on them.
+        # Frontend unit tests are not run yet: App.test.js is CRA boilerplate (also Phase 6).
+        run: npm run build
+        env:
+          CI: false

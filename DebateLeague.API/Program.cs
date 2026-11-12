@@ -166,3 +166,6 @@ app.MapHub<DebateHub>("/chathub");
 app.MapControllers();
 
 app.Run();
+
+// Exposes the implicit Program class to WebApplicationFactory<Program> in the integration tests.
+public partial class Program { }
