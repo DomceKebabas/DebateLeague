@@ -113,8 +113,7 @@ public class DebateService : IDebateService
             StartDate = startDate,
             EndDate = endDate,
             Status = status,
-            GroupId = groupId,
-            Result = string.Empty
+            GroupId = groupId
         };
 
         _context.DebateRounds.Add(debate);

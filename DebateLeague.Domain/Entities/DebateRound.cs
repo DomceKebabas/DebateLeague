@@ -10,9 +10,6 @@ public class DebateRound
     public DateTime EndDate { get; set; }
     public DebateStatus Status { get; set; }
     public int GroupId { get; set; }
-    public string Result { get; set; } = string.Empty;
-    public string? WinnerId { get; set; }
-    
+
     public Group Group { get; set; } =  null!;
-    public User? Winner { get; set; }
 }

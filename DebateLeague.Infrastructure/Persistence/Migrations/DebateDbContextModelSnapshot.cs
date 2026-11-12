@@ -93,10 +93,6 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                     b.Property<int>("GroupId")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("Result")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("StartDate")
                         .HasColumnType("TEXT");
 
@@ -107,14 +103,9 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("WinnerId")
-                        .HasColumnType("TEXT");
-
                     b.HasKey("Id");
 
                     b.HasIndex("GroupId");
-
-                    b.HasIndex("WinnerId");
 
                     b.ToTable("DebateRounds");
                 });
@@ -308,37 +299,6 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Messages");
-                });
-
-            modelBuilder.Entity("DebateLeague.Domain.Entities.Question", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("Content")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("DebateRoundId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("GivenAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Topic")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DebateRoundId");
-
-                    b.ToTable("Questions");
                 });
 
             modelBuilder.Entity("DebateLeague.Domain.Entities.Team", b =>
@@ -553,13 +513,7 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("DebateLeague.Domain.Entities.User", "Winner")
-                        .WithMany()
-                        .HasForeignKey("WinnerId");
-
                     b.Navigation("Group");
-
-                    b.Navigation("Winner");
                 });
 
             modelBuilder.Entity("DebateLeague.Domain.Entities.Group", b =>
@@ -659,17 +613,6 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                     b.Navigation("Group");
 
                     b.Navigation("User");
-                });
-
-            modelBuilder.Entity("DebateLeague.Domain.Entities.Question", b =>
-                {
-                    b.HasOne("DebateLeague.Domain.Entities.DebateRound", "DebateRound")
-                        .WithMany()
-                        .HasForeignKey("DebateRoundId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("DebateRound");
                 });
 
             modelBuilder.Entity("DebateLeague.Domain.Entities.Team", b =>

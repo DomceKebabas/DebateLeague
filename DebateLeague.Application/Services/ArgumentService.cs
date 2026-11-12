@@ -63,18 +63,8 @@ public class ArgumentService : IArgumentService
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
 
-        var wordCount = CountWords(dto.Content);
-        
-        if (wordCount > teamMember.WordsAllocated)
-            throw new InvalidOperationException(
-                $"Argument exceeds your word limit. Used: {wordCount}, Limit: {teamMember.WordsAllocated}");
-        
-        var team = teamMember.Team;
-        var wordsRemaining = team.WordLimit - team.TotalWordsUsed;
-        
-        if (wordCount > wordsRemaining)
-            throw new InvalidOperationException(
-                $"Argument exceeds team word limit. Needed: {wordCount}, Remaining: {wordsRemaining}");
+        // Enforces the personal and team word budgets (throws DomainException if exceeded).
+        teamMember.SpendWords(CountWords(dto.Content));
 
         var argument = new Argument
         {
@@ -87,10 +77,6 @@ public class ArgumentService : IArgumentService
         };
 
         _context.Arguments.Add(argument);
-
-        teamMember.WordsUsed += wordCount;
-        team.TotalWordsUsed += wordCount;
-        
         await _context.SaveChangesAsync();
         
         var currentTurn = await _turnService.GetCurrentTurnAsync(dto.DebateRoundId);
@@ -240,24 +226,9 @@ public class ArgumentService : IArgumentService
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
 
-        var oldWordCount = CountWords(argument.Content);
-        var newWordCount = CountWords(dto.Content);
-        var wordCountDifference = newWordCount - oldWordCount;
-
-        if (newWordCount > teamMember.WordsAllocated)
-            throw new InvalidOperationException(
-                $"Updated argument exceeds your word limit. Used: {newWordCount}, Limit: {teamMember.WordsAllocated}");
-
-        var team = teamMember.Team;
-        var newTeamTotal = team.TotalWordsUsed + wordCountDifference;
-
-        if (newTeamTotal > team.WordLimit)
-            throw new InvalidOperationException(
-                $"Updated argument exceeds team word limit. Would use: {newTeamTotal}, Limit: {team.WordLimit}");
-
+        // Validates both budgets before changing anything (throws DomainException if exceeded).
+        teamMember.ReplaceWords(CountWords(argument.Content), CountWords(dto.Content));
         argument.Content = dto.Content;
-        teamMember.WordsUsed += wordCountDifference;
-        team.TotalWordsUsed += wordCountDifference;
 
         await _context.SaveChangesAsync();
 
@@ -297,15 +268,7 @@ public class ArgumentService : IArgumentService
                 tm.UserId == userId &&
                 tm.Team.DebateRoundId == argument.DebateRoundId);
 
-        if (teamMember != null)
-        {
-            var wordCount = CountWords(argument.Content);
-            teamMember.WordsUsed -= wordCount;
-            teamMember.Team.TotalWordsUsed -= wordCount;
-
-            if (teamMember.WordsUsed < 0) teamMember.WordsUsed = 0;
-            if (teamMember.Team.TotalWordsUsed < 0) teamMember.Team.TotalWordsUsed = 0;
-        }
+        teamMember?.RefundWords(CountWords(argument.Content));
 
         _context.Arguments.Remove(argument);
         await _context.SaveChangesAsync();

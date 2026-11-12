@@ -2,6 +2,7 @@
 using DebateLeague.Application.DTOs.Team;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
@@ -204,30 +205,23 @@ public class TeamService : ITeamService
 
     public async Task<bool> UpdateWordUsageAsync(int teamMemberId, int wordsUsed)
     {
+        // Legacy endpoint, removed in Phase 3 (word usage will only change through arguments).
         var member = await _context.TeamMembers
             .Include(m => m.Team)
+            .ThenInclude(t => t.Members)
             .FirstOrDefaultAsync(m => m.Id == teamMemberId);
 
         if (member == null)
             return false;
 
-        // Check if within personal limit
-        if (wordsUsed > member.WordsAllocated)
-            return false;
-
-        // Calculate team total
-        var teamMembers = await _context.TeamMembers
-            .Where(m => m.TeamId == member.TeamId)
-            .ToListAsync();
-
-        var teamTotal = teamMembers.Where(m => m.Id != teamMemberId).Sum(m => m.WordsUsed) + wordsUsed;
-
-        // Check if within team limit
-        if (teamTotal > member.Team.WordLimit)
-            return false;
-
-        member.WordsUsed = wordsUsed;
-        member.Team.TotalWordsUsed = teamTotal;
+        try
+        {
+            member.OverrideWordsUsed(wordsUsed);
+        }
+        catch (DomainException)
+        {
+            return false; // exceeds the personal or team limit
+        }
 
         await _context.SaveChangesAsync();
         return true;

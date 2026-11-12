@@ -17,7 +17,6 @@ public interface IAppDbContext
     DbSet<Message> Messages { get; }
     DbSet<Argument> Arguments { get; }
     DbSet<AIResult> AIResults { get; }
-    DbSet<Question> Questions { get; }
     DbSet<Vote> Votes { get; }
     DbSet<TeamMember> TeamMembers { get; }
     DbSet<Team> Teams { get; }

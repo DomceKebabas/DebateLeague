@@ -13,7 +13,6 @@ public class DebateDbContext : DbContext, IAppDbContext
     public DbSet<Message> Messages { get; set; }
     public DbSet<Argument> Arguments { get; set; }
     public DbSet<AIResult> AIResults { get; set; }
-    public DbSet<Question> Questions { get; set; }
     public DbSet<Vote> Votes { get; set; }
     public DbSet<TeamMember> TeamMembers { get; set; }
     public DbSet<Team> Teams { get; set; }
