@@ -1,5 +1,5 @@
-using DebateLeague.API.Services;
-using DebateLeague.Application.Data;
+using DebateLeague.Infrastructure.BackgroundJobs;
+using DebateLeague.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;

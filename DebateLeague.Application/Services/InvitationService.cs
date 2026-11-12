@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
@@ -8,12 +8,12 @@ namespace DebateLeague.Application.Services;
 
 public class InvitationService : IInvitationService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private readonly IGroupService _groupService;
     private const int EXPIRATION_DAYS = 7;
     private static readonly Random _random = new Random();
 
-    public InvitationService(DebateDbContext context, IGroupService groupService)
+    public InvitationService(IAppDbContext context, IGroupService groupService)
     {
         _context = context;
         _groupService = groupService;

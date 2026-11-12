@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Evaluation;
 using DebateLeague.Application.Interfaces;
@@ -18,7 +18,7 @@ public interface IDebateHubContext
 
 public class AIService : IAIService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private readonly IConfiguration _configuration;
     private readonly ILeaderboardService _leaderboardService;
     private readonly IDebateHubContext? _hubContext;
@@ -27,7 +27,7 @@ public class AIService : IAIService
     private static readonly Random _random = new Random();
     
     public AIService(
-        DebateDbContext context, 
+        IAppDbContext context, 
         IConfiguration configuration,
         ILeaderboardService leaderboardService,
         IOptions<OpenAIOptions> openAIOptions,

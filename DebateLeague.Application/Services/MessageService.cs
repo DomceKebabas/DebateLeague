@@ -1,14 +1,15 @@
-﻿using DebateLeague.Application.Data;
-using DebateLeague.Application.DTOs.Message;
-using DebateLeague.Application.Services;
+﻿using DebateLeague.Application.DTOs.Message;
+using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
+namespace DebateLeague.Application.Services;
+
 public class MessageService : IMessageService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
 
-    public MessageService(DebateDbContext context)
+    public MessageService(IAppDbContext context)
     {
         _context = context;
     }

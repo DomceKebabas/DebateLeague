@@ -1,6 +1,6 @@
 ﻿using System.Security.Claims;
 using DebateLeague.Application.DTOs.Message;
-using DebateLeague.Application.Services;
+using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;

@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Turn;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
@@ -8,11 +8,11 @@ namespace DebateLeague.Application.Services;
 
 public class TurnService : ITurnService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private const int LEADER_TIMEOUT_HOURS = 2;
     private const int MEMBER_TIMEOUT_HOURS = 3;
 
-    public TurnService(DebateDbContext context)
+    public TurnService(IAppDbContext context)
     {
         _context = context;
     }

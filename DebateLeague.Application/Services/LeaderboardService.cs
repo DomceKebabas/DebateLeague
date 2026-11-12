@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Leaderboard;
 using DebateLeague.Application.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -7,9 +7,9 @@ namespace DebateLeague.Application.Services;
 
 public class LeaderboardService : ILeaderboardService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
 
-    public LeaderboardService(DebateDbContext context)
+    public LeaderboardService(IAppDbContext context)
     {
         _context = context;
     }

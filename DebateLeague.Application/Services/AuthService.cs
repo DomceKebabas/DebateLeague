@@ -1,22 +1,21 @@
-﻿using DebateApp.Interfaces;
-using DebateLeague.Application.Data;
-using DebateLeague.Application.DTOs.User;
+﻿using DebateLeague.Application.DTOs.User;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace DebateLeague.Application.Services;
 
 public class AuthService : IAuthService
 {
-        private readonly DebateDbContext _context;
+        private readonly IAppDbContext _context;
         private readonly ITokenService _tokenService;
+        private readonly IPasswordHasher _passwordHasher;
 
-        public AuthService(DebateDbContext context, ITokenService tokenService)
+        public AuthService(IAppDbContext context, ITokenService tokenService, IPasswordHasher passwordHasher)
         {
             _context = context;
             _tokenService = tokenService;
+            _passwordHasher = passwordHasher;
         }
 
         public async Task<(UserReadDto? user, string? token)> RegisterAsync(UserCreateDto dto)
@@ -27,7 +26,7 @@ public class AuthService : IAuthService
             if (await _context.Users.AnyAsync(u => u.Username == dto.Username))
                 return (null, null);
 
-            var hashedPassword = HashPassword(dto.Password);
+            var hashedPassword = _passwordHasher.Hash(dto.Password);
 
             var user = new User
             {
@@ -60,7 +59,7 @@ public class AuthService : IAuthService
             if (user == null)
                 return (null, null);
 
-            if (!VerifyPassword(password, user.PasswordHash))
+            if (!_passwordHasher.Verify(password, user.PasswordHash))
                 return (null, null);
 
             var token = _tokenService.CreateToken(user);
@@ -90,13 +89,4 @@ public class AuthService : IAuthService
             };
         }
 
-        public string HashPassword(string password)
-        {
-            return BCrypt.Net.BCrypt.HashPassword(password);
-        }
-
-        public bool VerifyPassword(string password, string hash)
-        {
-            return BCrypt.Net.BCrypt.Verify(password, hash);
-        }
 }

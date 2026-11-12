@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
@@ -10,12 +10,12 @@ namespace DebateLeague.Application.Services;
 
 public class ArgumentService : IArgumentService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private readonly ITurnService _turnService;
     private readonly IServiceScopeFactory _scopeFactory;
 
     public ArgumentService(
-        DebateDbContext context, 
+        IAppDbContext context, 
         ITurnService turnService, 
         IServiceScopeFactory scopeFactory)
     {
@@ -104,7 +104,7 @@ public class ArgumentService : IArgumentService
             try
             {
                 using var scope = _scopeFactory.CreateScope();
-                var scopedContext = scope.ServiceProvider.GetRequiredService<DebateDbContext>();
+                var scopedContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
 
                 var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId, scopedContext);
                 if (allSubmitted)
@@ -167,7 +167,7 @@ public class ArgumentService : IArgumentService
         };
     }
 
-    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId, DebateDbContext? context = null)
+    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId, IAppDbContext? context = null)
     {
         var dbContext = context ?? _context;
 

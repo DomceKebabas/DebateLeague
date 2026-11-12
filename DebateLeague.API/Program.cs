@@ -1,13 +1,10 @@
 using System.Text;
-using DebateApp.Interfaces;
 using DebateLeague.API.Hubs;
-using DebateLeague.API.Services;
-using DebateLeague.Application.Data;
-using DebateLeague.Application.Interfaces;
+using DebateLeague.Application;
 using DebateLeague.Application.Options;
 using DebateLeague.Application.Services;
+using DebateLeague.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -71,24 +68,9 @@ builder.Services.AddSwaggerGen(options =>
     });
 });
 
-builder.Services.AddDbContext<DebateDbContext>(opt =>
-    opt.UseSqlite("Data Source=debate.db"));
-
-// Secrets (JWT:SigningKey, OpenAI:ApiKey) must come from user-secrets (dev) or
-// environment variables (prod), never from appsettings.json.
-// ValidateOnStart makes the app fail fast at startup when they are missing.
-builder.Services.AddOptions<JwtOptions>()
-    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
-    .ValidateDataAnnotations()
-    .ValidateOnStart();
-
-var aiEvaluationEnabled = builder.Configuration.GetValue<bool>("FeatureFlags:EnableAIEvaluation");
-builder.Services.AddOptions<OpenAIOptions>()
-    .Bind(builder.Configuration.GetSection(OpenAIOptions.SectionName))
-    .Validate(o => !aiEvaluationEnabled || !string.IsNullOrWhiteSpace(o.ApiKey),
-        "OpenAI:ApiKey is required when FeatureFlags:EnableAIEvaluation is true. " +
-        "Set it with 'dotnet user-secrets set \"OpenAI:ApiKey\" <value>' or the OpenAI__ApiKey environment variable.")
-    .ValidateOnStart();
+// Application use cases + Infrastructure (persistence, secrets validation, auth helpers, workers).
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
 
 builder.Services.AddAuthentication(options =>
     {
@@ -133,20 +115,8 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
-builder.Services.AddScoped<IDebateService, DebateService>();
-builder.Services.AddScoped<IGroupService, GroupService>();
-builder.Services.AddScoped<ITokenService, TokenService>();
-builder.Services.AddScoped<IAuthService, AuthService>();
-builder.Services.AddScoped<IArgumentService, ArgumentService>();
-builder.Services.AddScoped<IMessageService, MessageService>();
-builder.Services.AddScoped<ITeamService, TeamService>();
-builder.Services.AddScoped<ITurnService, TurnService>();
-builder.Services.AddScoped<IInvitationService, InvitationService>();
-builder.Services.AddScoped<ILeaderboardService, LeaderboardService>();
-builder.Services.AddScoped<IAIService, AIService>();
+// API-layer adapters for Application ports
 builder.Services.AddScoped<IDebateHubContext, DebateHubContextAdapter>();
-
-builder.Services.AddHostedService<DebateEvaluationBackgroundService>();
 
 var app = builder.Build();
 

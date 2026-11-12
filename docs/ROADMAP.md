@@ -19,9 +19,9 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 | Phase | What | Status | Branch / PR |
 |---|---|---|---|
-| 0 | Secret leak remediation | ✅ Code done. ⏳ Owner actions pending (see below) | `phase0/secrets-config` (PR to open) |
-| 1 | Safety net: integration tests and CI | ✅ Done | `phase1/safety-net` (stacked on phase 0; PR to open) |
-| 2 | Architecture | ⏭ Next. Needs ⚖️ decisions first | — |
+| 0 | Secret leak remediation | ✅ Code merged. ⏳ Owner actions pending (see below) | PR #23 (merged) |
+| 1 | Safety net: integration tests and CI | ✅ Merged | PR #24 (merged) |
+| 2 | Architecture | 🚧 In progress. D1–D6 decided | `phase2/architecture` |
 | 3 | Domain debt | Not started | — |
 | 4 | Technical debt and security | Not started | — |
 | 5 | PostgreSQL | Not started | — |
@@ -42,7 +42,13 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 2. Before writing any code, present decisions D1–D5 below to the owner.
+Phase 2 is in progress on `phase2/architecture`. D1–D6 are decided (see the decision log). The work happens in this order:
+
+1. Persistence moves to Infrastructure, plus `IAppDbContext`, namespace fixes, stub removal and DI extensions.
+2. Domain: exceptions, the status state machine, and D6 removals, with a migration.
+3. The evaluation pipeline: scorer split, worker, stats, `IDebateNotifier`.
+4. `ICurrentUser` and the urgent votes-DTO fix.
+5. Documentation.
 
 ## Decision log
 
@@ -55,6 +61,12 @@ Phase 2. Before writing any code, present decisions D1–D5 below to the owner.
 | A5 | Local secrets | `dotnet user-secrets` in dev, environment variables in prod, validated with `ValidateOnStart` | 2026-11-12 (done) |
 | A6 | Integration test database | Temp-file SQLite per test class, built by the real migrations. Testcontainers Postgres after Phase 5 | 2026-11-12 (done) |
 | A7 | Known bugs in tests | `[KnownBugFact]` asserts the correct behavior, skipped unless `RUN_KNOWN_BUGS=1`, and becomes `[Fact]` once fixed | 2026-11-12 (done) |
+| D1 | Data access | `IAppDbContext` in Application, implemented by `DebateDbContext` in Infrastructure. Services keep their EF LINQ queries. No repositories | 2026-11-12 |
+| D2 | Domain model | A gradual rich model: entity methods enforce invariants, and setters become private as each area is touched. Not a full DDD rewrite | 2026-11-12 |
+| D3 | Evaluation runner | One in-process `DebateEvaluationWorker`, woken by a `Channel` plus polling. It claims a debate atomically (`AwaitingEvaluation` → `Evaluating`) and writes everything in one `SaveChanges`. No Hangfire, no broker | 2026-11-12 |
+| D4 | Debate statuses | Append `AwaitingEvaluation = 4` and `Evaluating = 5`; the existing values 0–3 are unchanged. A failed evaluation returns the debate to `AwaitingEvaluation` | 2026-11-12 |
+| D5 | Player stats | Keep the counters on `User`, updated exactly once inside the evaluation transaction. Add a recompute command to repair old double-counted data | 2026-11-12 |
+| D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
 
@@ -62,12 +74,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D1 | 2 | How does Application access data? | An `IAppDbContext` interface in Application, implemented by `DebateDbContext` in Infrastructure. No generic repositories. |
-| D2 | 2 | How rich should the domain model be? | Gradual: entity methods enforce invariants (status state machine, word budget, turn and leadership rules), and setters are made private step by step. Not a full DDD rewrite. |
-| D3 | 2 | How should evaluation run? | A single in-process `DebateEvaluationWorker` (hosted service, woken by a `Channel<int>`, plus polling) that claims a debate atomically by status transition and writes everything in one transaction. Alternatives are Hangfire or an external queue; Hangfire is referenced today but unused. |
-| D4 | 2 | New `DebateStatus` values (`AwaitingEvaluation`, `Evaluating`)? **[API change] [Schema]** | Yes, so evaluation becomes explicit and idempotent. |
-| D5 | 2 | How to derive user stats? | Update the counters exactly once inside the evaluation transaction, and add an admin recompute command. The alternative is computing the leaderboard from evaluations on read, with no counters. |
-| D6 | 2 | Remove unused domain pieces (`Question`, `DebateRound.Result`/`WinnerId`, `Stance`)? | Remove them unless they're planned features. |
 | D7 | 3 | Invite-by-username: add the user directly (current) or create a pending invitation? | A pending invitation the user accepts. |
 | D8 | 3 | One argument per user per debate (current) or one per turn? | Keep one per debate and document it. |
 | D9 | 4 | Auth tokens | A 1-hour access token plus a rotating refresh token in an httpOnly cookie. **[API change] [Schema]** |

@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.DTOs.DebateRound;
@@ -11,9 +11,9 @@ namespace DebateLeague.Application.Services;
 
 public class DebateService : IDebateService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
 
-    public DebateService(DebateDbContext context)
+    public DebateService(IAppDbContext context)
     {
         _context = context;
     }

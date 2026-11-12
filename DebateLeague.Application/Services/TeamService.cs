@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Team;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
@@ -8,12 +8,12 @@ namespace DebateLeague.Application.Services;
 
 public class TeamService : ITeamService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private const int TEAM_WORD_LIMIT = 1000;
     private const int DEFAULT_WORDS_PER_MEMBER = 300;
     private static readonly Random _random = new Random();
 
-    public TeamService(DebateDbContext context)
+    public TeamService(IAppDbContext context)
     {
         _context = context;
     }
