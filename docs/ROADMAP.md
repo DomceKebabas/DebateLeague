@@ -141,7 +141,7 @@ What was done:
 4. **API:** `ICurrentUser` replaces 25 copies of the claim parsing.
    - **[API change], done early from Phase 4:** `GET /Debate/{id}/votes` returns `VoteReadDto`, so password hashes and emails no longer leak.
    - Frontend: the two new statuses show as "Evaluating…", and the stale `status === 2` check is gone.
-5. **Tests:** 71 total (63 pass, 8 skipped known bugs, all verified to fail).
+5. **Tests:** 71 total (64 pass, 7 skipped known bugs, all verified to fail).
    - 3 known bugs are now fixed and are regular tests.
    - New: `EvaluationPipelineTests` (concurrent claims, owner-only requests, expiry, crash recovery, recompute), `MigrationTests` (an upgrade with duplicate data), and unit tests for the state machine, the word budgets, `PlayerStats`, the parser and the mock scorer.
    - Verified against the real server: one debate produced 1 result and 2 evaluations, each score counted once, and W/L updated. Before, the same flow produced 2 results, 4 evaluations, doubled scores and no W/L.
