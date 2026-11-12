@@ -9,40 +9,48 @@ namespace DebateLeague.API.Controllers;
 [Route("api/[controller]")]
 public class AIController : ControllerBase
 {
-    private readonly IAIService _aiService;
+    private readonly IDebateEvaluationService _evaluationService;
 
-    public AIController(IAIService aiService)
+    public AIController(IDebateEvaluationService evaluationService)
     {
-        _aiService = aiService;
+        _evaluationService = evaluationService;
     }
 
+    /// <summary>
+    /// Owner-only "evaluate now". Queues the debate for the evaluation worker and returns
+    /// 202 Accepted; clients get the "DebateEvaluated" SignalR event (or poll GET /api/Debate/{id})
+    /// when results are ready. Calling it again never re-scores an evaluated debate.
+    /// </summary>
     [HttpPost("evaluate/{debateId}")]
     [Authorize]
     public async Task<IActionResult> EvaluateDebate(int debateId)
     {
-        try
-        {
-            var result = await _aiService.EvaluateDebateAsync(debateId);
-            
-            if (result == null)
-                return BadRequest(new { message = "Failed to evaluate debate" });
+        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized(new { message = "Invalid token" });
 
-            // Also evaluate individuals
-            await _aiService.EvaluateIndividualsAsync(debateId);
+        var result = await _evaluationService.RequestEvaluationAsync(debateId, userId);
 
-            return Ok(result);
-        }
-        catch (Exception ex)
+        return result switch
         {
-            return StatusCode(500, new { message = $"Evaluation failed: {ex.Message}" });
-        }
+            EvaluationRequestResult.Queued =>
+                Accepted(new { message = "Debate queued for evaluation", debateId }),
+            EvaluationRequestResult.NotFound =>
+                NotFound(new { message = "Debate not found" }),
+            EvaluationRequestResult.Forbidden =>
+                StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the group owner can request an evaluation" }),
+            EvaluationRequestResult.AlreadyEvaluated =>
+                Conflict(new { message = "Debate has already been evaluated" }),
+            _ =>
+                Conflict(new { message = "Debate cannot be evaluated yet: it must be active and have at least one argument" })
+        };
     }
 
     [HttpGet("individual/{debateId}/{userId}")]
     [Authorize]
     public async Task<IActionResult> GetIndividualEvaluation(int debateId, string userId)
     {
-        var evaluation = await _aiService.GetIndividualEvaluationAsync(debateId, userId);
+        var evaluation = await _evaluationService.GetIndividualEvaluationAsync(debateId, userId);
         
         if (evaluation == null)
             return NotFound(new { message = "Evaluation not found" });

@@ -18,7 +18,11 @@ public static class DependencyInjection
         services.AddScoped<IArgumentService, ArgumentService>();
         services.AddScoped<IMessageService, MessageService>();
         services.AddScoped<ILeaderboardService, LeaderboardService>();
-        services.AddScoped<IAIService, AIService>();
+        services.AddScoped<IDebateEvaluationService, DebateEvaluationService>();
+        services.AddScoped<IUserStatsService, UserStatsService>();
+
+        // Injected instead of DateTime.UtcNow so time-dependent rules are testable.
+        services.AddSingleton(TimeProvider.System);
 
         return services;
     }

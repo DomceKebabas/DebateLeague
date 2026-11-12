@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace DebateLeague.Application.Options;
+namespace DebateLeague.Infrastructure.Options;
 
 /// <summary>
 /// JWT settings, bound from the "JWT" configuration section.

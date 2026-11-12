@@ -1,4 +1,4 @@
-namespace DebateLeague.Application.Options;
+namespace DebateLeague.Infrastructure.Options;
 
 /// <summary>
 /// OpenAI settings, bound from the "OpenAI" configuration section.

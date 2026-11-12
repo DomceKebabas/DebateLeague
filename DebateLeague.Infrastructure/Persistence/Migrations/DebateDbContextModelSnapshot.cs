@@ -41,7 +41,8 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DebateRoundId");
+                    b.HasIndex("DebateRoundId")
+                        .IsUnique();
 
                     b.ToTable("AIResults");
                 });
@@ -217,9 +218,10 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DebateRoundId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("DebateRoundId", "UserId")
+                        .IsUnique();
 
                     b.ToTable("IndividualEvaluations");
                 });

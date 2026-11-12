@@ -46,5 +46,15 @@ public class DebateDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<GroupMember>()
             .HasIndex(gm => new { gm.GroupId, gm.UserId })
             .IsUnique();
+
+        // One evaluation result per debate, and one individual evaluation per participant.
+        // Backstop for the single-worker pipeline (decision D3): a duplicate can't be stored.
+        modelBuilder.Entity<AIResult>()
+            .HasIndex(r => r.DebateRoundId)
+            .IsUnique();
+
+        modelBuilder.Entity<IndividualEvaluation>()
+            .HasIndex(e => new { e.DebateRoundId, e.UserId })
+            .IsUnique();
     }
 }

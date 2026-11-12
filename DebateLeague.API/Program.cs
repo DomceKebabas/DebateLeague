@@ -1,8 +1,8 @@
 using System.Text;
 using DebateLeague.API.Hubs;
 using DebateLeague.Application;
-using DebateLeague.Application.Options;
-using DebateLeague.Application.Services;
+using DebateLeague.Infrastructure.Options;
+using DebateLeague.Application.Interfaces;
 using DebateLeague.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -116,9 +116,19 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddAuthorization();
 
 // API-layer adapters for Application ports
-builder.Services.AddScoped<IDebateHubContext, DebateHubContextAdapter>();
+builder.Services.AddScoped<IDebateNotifier, SignalRDebateNotifier>();
 
 var app = builder.Build();
+
+// Maintenance command: `dotnet run -- recompute-stats` rebuilds every player's leaderboard
+// counters from the stored evaluations (repairs pre-Phase-2 double counting), then exits.
+if (args.Contains("recompute-stats"))
+{
+    using var scope = app.Services.CreateScope();
+    var summary = await scope.ServiceProvider.GetRequiredService<IUserStatsService>().RecomputeAllAsync();
+    Console.WriteLine($"Recomputed stats for {summary.UsersReset} users from {summary.DebatesApplied} evaluated debates.");
+    return;
+}
 
 if (app.Environment.IsDevelopment())
 {

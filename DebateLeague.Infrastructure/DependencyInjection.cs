@@ -1,6 +1,7 @@
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Application.Options;
+using DebateLeague.Infrastructure.AI;
 using DebateLeague.Infrastructure.Auth;
+using DebateLeague.Infrastructure.Options;
 using DebateLeague.Infrastructure.BackgroundJobs;
 using DebateLeague.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -40,8 +41,20 @@ public static class DependencyInjection
         services.AddScoped<ITokenService, TokenService>();
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
 
-        // Background workers
-        services.AddHostedService<DebateEvaluationBackgroundService>();
+        // AI scoring: OpenAI when enabled, otherwise the offline deterministic mock.
+        if (aiEvaluationEnabled)
+            services.AddSingleton<IDebateScorer, OpenAIDebateScorer>();
+        else
+            services.AddSingleton<IDebateScorer, MockDebateScorer>();
+
+        // Evaluation pipeline (decision D3): one worker, woken by the in-process queue.
+        services.AddOptions<EvaluationOptions>()
+            .Bind(configuration.GetSection(EvaluationOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<EvaluationQueue>();
+        services.AddSingleton<IEvaluationQueue>(sp => sp.GetRequiredService<EvaluationQueue>());
+        services.AddHostedService<DebateEvaluationWorker>();
 
         return services;
     }

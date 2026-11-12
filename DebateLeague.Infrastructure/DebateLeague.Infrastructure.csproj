@@ -16,6 +16,9 @@
       <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
       <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.14.0" />
 
+      <!-- AI scoring -->
+      <PackageReference Include="OpenAI" Version="2.7.0" />
+
       <!-- Hosting, options and background workers -->
       <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="9.0.10" />
       <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="9.0.10" />

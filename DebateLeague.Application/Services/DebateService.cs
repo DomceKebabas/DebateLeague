@@ -12,18 +12,25 @@ namespace DebateLeague.Application.Services;
 public class DebateService : IDebateService
 {
     private readonly IAppDbContext _context;
+    private readonly TimeProvider _time;
 
-    public DebateService(IAppDbContext context)
+    public DebateService(IAppDbContext context, TimeProvider time)
     {
         _context = context;
+        _time = time;
     }
 
     public async Task<List<DebateRoundReadDto>> GetActiveDebatesAsync(int? groupId = null)
     {
+        // "Active" for the debate room: in progress, being evaluated, or finished with results.
+        // The frontend keeps showing a debate through evaluation until its results arrive.
+        var visible = new[]
+        {
+            DebateStatus.Active, DebateStatus.AwaitingEvaluation, DebateStatus.Evaluating, DebateStatus.Evaluated
+        };
         var query = _context.DebateRounds
             .Include(d => d.Group)
-            // CRITICAL FIX: Include BOTH Active AND Evaluated debates
-            .Where(d => d.Status == DebateStatus.Active || d.Status == DebateStatus.Evaluated);
+            .Where(d => visible.Contains(d.Status));
 
         if (groupId.HasValue)
         {
@@ -78,7 +85,6 @@ public class DebateService : IDebateService
             return null;
 
         // Ensure dates are in UTC
-        var now = DateTime.UtcNow;
         var startDate = dto.StartDate.Kind == DateTimeKind.Utc
             ? dto.StartDate
             : dto.StartDate.ToUniversalTime();
@@ -90,31 +96,8 @@ public class DebateService : IDebateService
         if (endDate <= startDate)
             return null; // Invalid: end date must be after start date
 
-        // Determine status based on dates with 5-second grace period for timing issues
-        DebateStatus status;
-        var gracePeriod = TimeSpan.FromSeconds(5);
-
-        if (startDate <= now.Add(gracePeriod) && endDate > now)
-        {
-            status = DebateStatus.Active;
-        }
-        else if (startDate > now.Add(gracePeriod))
-        {
-            status = DebateStatus.Upcoming;
-        }
-        else
-        {
-            status = DebateStatus.Closed;
-        }
-
-        var debate = new DebateRound
-        {
-            Topic = dto.Topic,
-            StartDate = startDate,
-            EndDate = endDate,
-            Status = status,
-            GroupId = groupId
-        };
+        // The initial status (Upcoming / Active / Closed) follows from the dates.
+        var debate = DebateRound.Create(dto.Topic, startDate, endDate, groupId, _time.GetUtcNow().UtcDateTime);
 
         _context.DebateRounds.Add(debate);
         await _context.SaveChangesAsync();
@@ -149,7 +132,7 @@ public class DebateService : IDebateService
 
         debate.StartDate = dto.StartDate;
         debate.EndDate = dto.EndDate;
-        debate.Status = dto.Status;
+        debate.OverrideStatusByOwner(dto.Status); // legacy, removed in Phase 3
 
         await _context.SaveChangesAsync();
 

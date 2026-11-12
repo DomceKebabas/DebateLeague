@@ -1,4 +1,3 @@
-using DebateLeague.Infrastructure.BackgroundJobs;
 using DebateLeague.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,11 +14,12 @@ namespace DebateLeague.Tests.IntegrationTests.Infrastructure;
 /// Boots the real API in-process against a throwaway SQLite file database.
 ///
 /// - The schema is created by running the real EF migrations (so migrations are tested too).
-/// - A temp *file* is used instead of SQLite in-memory because ArgumentService evaluates
-///   debates in a fire-and-forget Task.Run with its own DbContext; separate connections
-///   to one file are safe, whereas one shared in-memory connection is not thread-safe.
-/// - AI evaluation is disabled, so the deterministic mock scorer is used. Tests never call OpenAI.
-/// - The 5-minute DebateEvaluationBackgroundService is removed to keep tests deterministic.
+/// - A temp *file* is used instead of SQLite in-memory because the evaluation worker runs on
+///   its own thread with its own DbContext; separate connections to one file are safe,
+///   whereas one shared in-memory connection is not thread-safe.
+/// - AI evaluation is disabled, so the deterministic MockDebateScorer is used. Tests never call OpenAI.
+/// - The real DebateEvaluationWorker runs (it is the only evaluation path), polling every
+///   second instead of 30 s; submissions also wake it immediately.
 /// </summary>
 public class DebateLeagueApiFactory : WebApplicationFactory<Program>
 {
@@ -39,6 +39,7 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("JWT:Issuer", "DebateLeague");
         builder.UseSetting("JWT:Audience", "DebateUsers");
         builder.UseSetting("FeatureFlags:EnableAIEvaluation", "false");
+        builder.UseSetting("Evaluation:PollIntervalSeconds", "1");
 
         builder.ConfigureServices(services =>
         {
@@ -47,22 +48,10 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<IDbContextOptionsConfiguration<DebateDbContext>>();
             services.AddDbContext<DebateDbContext>(o => o.UseSqlite($"Data Source={_databasePath}"));
 
-            var backgroundEvaluator = services.SingleOrDefault(d =>
-                d.ServiceType == typeof(IHostedService) &&
-                d.ImplementationType == typeof(DebateEvaluationBackgroundService));
-            if (backgroundEvaluator != null)
-                services.Remove(backgroundEvaluator);
+            // Hosted services start in registration order, so inserting this first guarantees
+            // the schema exists before the evaluation worker's first cycle.
+            services.Insert(0, ServiceDescriptor.Singleton<IHostedService, MigrateDatabaseOnStart>());
         });
-    }
-
-    protected override IHost CreateHost(IHostBuilder builder)
-    {
-        var host = base.CreateHost(builder);
-
-        using var scope = host.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<DebateDbContext>().Database.Migrate();
-
-        return host;
     }
 
     /// <summary>Runs a query against the test database in its own scope.</summary>
@@ -84,4 +73,16 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
             try { File.Delete(file); } catch (IOException) { /* best effort */ }
         }
     }
+}
+
+/// <summary>Applies the real EF migrations to the test database before anything else starts.</summary>
+internal sealed class MigrateDatabaseOnStart(IServiceScopeFactory scopeFactory) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        using var scope = scopeFactory.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<DebateDbContext>().Database.MigrateAsync(cancellationToken);
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

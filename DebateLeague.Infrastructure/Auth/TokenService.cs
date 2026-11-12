@@ -2,7 +2,7 @@
 using System.Security.Claims;
 using System.Text;
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Application.Options;
+using DebateLeague.Infrastructure.Options;
 using DebateLeague.Domain.Entities;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;

@@ -3,8 +3,6 @@ using DebateLeague.Application.DTOs.Message;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
-using DebateLeague.API.Hubs;
 
 namespace DebateLeague.API.Controllers;
 
@@ -13,12 +11,12 @@ namespace DebateLeague.API.Controllers;
 public class MessageController : ControllerBase
 {
     private readonly IMessageService _messageService;
-    private readonly IHubContext<DebateHub> _hubContext;
+    private readonly IDebateNotifier _notifier;
 
-    public MessageController(IMessageService messageService, IHubContext<DebateHub> hubContext)
+    public MessageController(IMessageService messageService, IDebateNotifier notifier)
     {
         _messageService = messageService;
-        _hubContext = hubContext;
+        _notifier = notifier;
     }
 
     [HttpGet("group/{groupId}")]
@@ -72,8 +70,7 @@ public class MessageController : ControllerBase
             // Broadcast message to SignalR group
             try
             {
-                await _hubContext.Clients.Group(dto.GroupId.ToString())
-                    .SendAsync("ReceiveMessage", message);
+                await _notifier.MessageCreatedAsync(dto.GroupId, message);
                 Console.WriteLine($"Message broadcast to group {dto.GroupId}: {message.Content}");
             }
             catch (Exception ex)
