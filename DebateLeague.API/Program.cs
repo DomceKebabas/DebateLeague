@@ -4,9 +4,11 @@ using DebateLeague.API.Hubs;
 using DebateLeague.API.Services;
 using DebateLeague.Application.Data;
 using DebateLeague.Application.Interfaces;
+using DebateLeague.Application.Options;
 using DebateLeague.Application.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
@@ -72,22 +74,42 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddDbContext<DebateDbContext>(opt =>
     opt.UseSqlite("Data Source=debate.db"));
 
+// Secrets (JWT:SigningKey, OpenAI:ApiKey) must come from user-secrets (dev) or
+// environment variables (prod), never from appsettings.json.
+// ValidateOnStart makes the app fail fast at startup when they are missing.
+builder.Services.AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+var aiEvaluationEnabled = builder.Configuration.GetValue<bool>("FeatureFlags:EnableAIEvaluation");
+builder.Services.AddOptions<OpenAIOptions>()
+    .Bind(builder.Configuration.GetSection(OpenAIOptions.SectionName))
+    .Validate(o => !aiEvaluationEnabled || !string.IsNullOrWhiteSpace(o.ApiKey),
+        "OpenAI:ApiKey is required when FeatureFlags:EnableAIEvaluation is true. " +
+        "Set it with 'dotnet user-secrets set \"OpenAI:ApiKey\" <value>' or the OpenAI__ApiKey environment variable.")
+    .ValidateOnStart();
+
 builder.Services.AddAuthentication(options =>
     {
         options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
         options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
     })
-    .AddJwtBearer(options =>
+    .AddJwtBearer();
+
+// Configure JWT bearer from the validated JwtOptions instead of reading raw configuration.
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((options, jwtOptions) =>
     {
+        var jwt = jwtOptions.Value;
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["JWT:SigningKey"])),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
             ValidateIssuer = true,
-            ValidIssuer = builder.Configuration["JWT:Issuer"],
+            ValidIssuer = jwt.Issuer,
             ValidateAudience = true,
-            ValidAudience = builder.Configuration["JWT:Audience"],
+            ValidAudience = jwt.Audience,
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
         };

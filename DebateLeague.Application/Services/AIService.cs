@@ -2,9 +2,11 @@
 using DebateLeague.Application.DTOs.AIResult;
 using DebateLeague.Application.DTOs.Evaluation;
 using DebateLeague.Application.Interfaces;
+using DebateLeague.Application.Options;
 using DebateLeague.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using OpenAI.Chat;
 
 namespace DebateLeague.Application.Services;
@@ -28,21 +30,22 @@ public class AIService : IAIService
         DebateDbContext context, 
         IConfiguration configuration,
         ILeaderboardService leaderboardService,
+        IOptions<OpenAIOptions> openAIOptions,
         IDebateHubContext? hubContext = null)
     {
         _context = context;
         _configuration = configuration;
         _leaderboardService = leaderboardService;
         _hubContext = hubContext;
-        
+
         _aiEnabled = configuration.GetValue<bool>("FeatureFlags:EnableAIEvaluation");
-        
+
         if (_aiEnabled)
         {
-            var apiKey = configuration["OpenAI:ApiKey"];
-            if (!string.IsNullOrEmpty(apiKey))
+            var openAI = openAIOptions.Value;
+            if (!string.IsNullOrEmpty(openAI.ApiKey))
             {
-                _chatClient = new ChatClient("gpt-5-nano", apiKey);
+                _chatClient = new ChatClient(openAI.Model, openAI.ApiKey);
             }
         }
     }

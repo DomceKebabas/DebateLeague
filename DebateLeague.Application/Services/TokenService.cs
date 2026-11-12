@@ -2,29 +2,24 @@
 using System.Security.Claims;
 using System.Text;
 using DebateApp.Interfaces;
+using DebateLeague.Application.Options;
 using DebateLeague.Domain.Entities;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace DebateLeague.Application.Services;
 
 public class TokenService : ITokenService
 {
-    private readonly IConfiguration _config;
+    private readonly JwtOptions _jwt;
     private readonly SymmetricSecurityKey _key;
 
-    public TokenService(IConfiguration config)
+    // JwtOptions are validated at startup (ValidateOnStart in Program.cs),
+    // so the signing key is guaranteed to be present and long enough here.
+    public TokenService(IOptions<JwtOptions> jwtOptions)
     {
-        _config = config;
-        var signingKey = _config["JWT:SigningKey"];
-            
-        if (string.IsNullOrEmpty(signingKey))
-            throw new ArgumentException("JWT SigningKey is not configured");
-            
-        if (signingKey.Length < 32)
-            throw new ArgumentException("JWT SigningKey must be at least 32 characters long");
-            
-        _key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey));
+        _jwt = jwtOptions.Value;
+        _key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwt.SigningKey));
     }
 
     public string CreateToken(User user)
@@ -44,8 +39,8 @@ public class TokenService : ITokenService
             Subject = new ClaimsIdentity(claims),
             Expires = DateTime.UtcNow.AddDays(7),
             SigningCredentials = creds,
-            Issuer = _config["JWT:Issuer"],
-            Audience = _config["JWT:Audience"]
+            Issuer = _jwt.Issuer,
+            Audience = _jwt.Audience
         };
 
         var tokenHandler = new JwtSecurityTokenHandler();

@@ -28,9 +28,20 @@ git clone https://github.com/YOUR-USERNAME/DebateLeague.git
 # Navigate to API project
 cd DebateLeague/DebateLeague.API
 
+# Configure secrets (stored in your user profile, never in the repo)
+dotnet user-secrets set "JWT:SigningKey" "<random string, at least 64 chars>"
+# Optional, only if FeatureFlags:EnableAIEvaluation is true:
+dotnet user-secrets set "OpenAI:ApiKey" "<your OpenAI key>"
+
+# Create the database
+dotnet tool restore
+dotnet ef database update --project ../DebateLeague.Application --startup-project .
+
 # Run the application
 dotnet run
 ```
+
+In production, provide secrets as environment variables (`JWT__SigningKey`, `OpenAI__ApiKey`). `appsettings.json` holds non-secret settings only. Never commit keys.
 
 ## 📦 Project Structure
 ```

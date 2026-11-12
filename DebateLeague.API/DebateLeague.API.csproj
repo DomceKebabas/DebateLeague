@@ -4,6 +4,8 @@
         <TargetFramework>net9.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
+        <!-- Local dev secrets (JWT:SigningKey, OpenAI:ApiKey) live outside the repo: `dotnet user-secrets` -->
+        <UserSecretsId>debateleague-api-9b1f6c2e-4f3a-4d8e-a6b1-2c7e5d0f9a13</UserSecretsId>
     </PropertyGroup>
 
     <ItemGroup>
