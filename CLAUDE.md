@@ -2,6 +2,8 @@
 
 Guidance for Claude Code (and humans) working in this repo.
 
+> **Ongoing work: read [`docs/ROADMAP.md`](docs/ROADMAP.md) first.** It holds the approved production-readiness plan (Phases 0–9), current status, the decision log, open owner actions, and the ⚖️ architectural decisions that need the owner's input. Keep it updated as work lands.
+
 ## What this is
 
 DebateLeague is a debate game for groups. Users join groups and vote PRO or CON on a debate topic. Teams are built from the votes, members take turns submitting word-limited arguments, and then an AI (OpenAI, or a mock) scores the teams and each person. Scores feed a leaderboard.
@@ -69,7 +71,8 @@ The .NET SDK may not be on PATH on this machine. A user-local SDK is installed a
 # Backend: from the repo root
 dotnet restore DebateLeague.sln
 dotnet build DebateLeague.sln            # expect 0 errors, ~9 nullable/async warnings
-dotnet test DebateLeague.sln             # currently 1 placeholder test
+dotnet test DebateLeague.sln             # integration tests, about 10 s; see "Tests" below
+RUN_KNOWN_BUGS=1 dotnet test DebateLeague.sln --filter "FullyQualifiedName~KnownBugTests"   # should FAIL until fixed
 
 # Database: migrations are NOT applied on startup. Run from DebateLeague.API/ so both commands use the same debate.db
 cd DebateLeague.API
@@ -87,6 +90,20 @@ npm start                                # http://localhost:3000
 npm run build
 CI=true npm test -- --watchAll=false     # currently FAILS, see below
 ```
+
+## Tests
+
+The tests are in `DebateLeague.Tests/IntegrationTests/`.
+
+- `Infrastructure/DebateLeagueApiFactory.cs` boots the real API with `WebApplicationFactory<Program>`.
+  - It uses a temp-file SQLite DB, with the schema created by the real migrations.
+  - AI is mocked, test JWT settings are supplied, and the 5-minute background evaluator is removed.
+  - Use `QueryDbAsync` to assert on database state.
+- `Infrastructure/ApiDriver.cs` holds typed helpers that drive the API the way the frontend does: `RegisterAsync`, `CreateGroupAsync`, `SetUpTwoPlayerDebateAsync`, `PlayTwoPlayerDebateAsync`, `WaitForStatusAsync`, and others. Reuse them in new tests.
+- `AuthTests` and `GameFlowTests` are characterization tests that pin current working behavior. They must stay green.
+- `KnownBugTests` assert the *correct* behavior for confirmed bugs, and are marked `[KnownBugFact("…", "Phase N")]`. They are skipped by default, and `RUN_KNOWN_BUGS=1` runs them (they fail today). **When you fix one of these bugs, change its attribute to `[Fact]`** so it guards against regressions.
+- Evaluation runs in a fire-and-forget `Task.Run`, so wait for it with `WaitForStatusAsync`, never with a fixed sleep.
+- CI (`.github/workflows/ci.yml`) runs the backend build and tests and the frontend build on every PR. `secret-scan.yml` runs gitleaks.
 
 ## Known fragile areas (verified 2026-11-12 by running the app)
 
@@ -129,6 +146,15 @@ Read these before touching the related code. Don't "fix" them as a side effect o
 
 ## Rules
 
+- **Consult the owner before every big architectural decision.** That includes:
+  - new layers, projects, patterns or frameworks
+  - data-access or schema strategy
+  - auth and security model changes
+  - breaking contract changes
+  - new dependencies
+  - the ⚖️ items in `docs/ROADMAP.md`
+
+  Present the options with a recommendation and wait for an answer. Then record the decision in the roadmap's decision log. Small fixes in an already-decided direction don't need this.
 - **Never change public APIs without asking first.** That includes:
   - controller routes, HTTP verbs, request and response DTO shapes, and JSON property names/casing
   - enum string values
@@ -138,8 +164,8 @@ Read these before touching the related code. Don't "fix" them as a side effect o
   The React frontend depends on all of these.
 - **Never change the database schema without asking.** This covers entities and `OnModelCreating`. If a change is approved, add a proper EF migration in `DebateLeague.Application` with `dotnet ef migrations add`, and never edit an applied migration.
 - **Run tests after every change.** Run `dotnet build DebateLeague.sln && dotnet test DebateLeague.sln` for backend changes, plus `npm run build` (and `npm test` once it is fixed) for frontend changes. Report failures honestly, with their output.
-- Prefer adding tests along with fixes. The `DebateLeague.Tests` folders `ApplicationTests/`, `ControllerTests/` and `AIEvaluationTests/` are declared but empty. Use the EF InMemory provider or SQLite in-memory, plus Moq.
+- Add a test with every fix. For API behavior, add an integration test using `ApiDriver`. The `DebateLeague.Tests` folders `ApplicationTests/`, `ControllerTests/` and `AIEvaluationTests/` are declared but empty, ready for unit tests with Moq.
 - **Never commit secrets** (`appsettings*.json` with keys, `.env`, `debate.db`). Never call the real OpenAI API in tests. Keep `EnableAIEvaluation=false`.
 - Keep changes small and scoped. Fix the item from the fragile list you were asked to fix, not everything nearby.
 - Don't add new NuGet or npm dependencies, or bump framework versions, without asking.
-- Work on a branch, not `main` (the current working branch is `Fixing_Legacy`). Commit only when asked.
+- Work on a branch, never directly on `main`. Each roadmap phase gets its own branch, `phaseN/<name>`, stacked on the previous phase until that phase is merged. Commit and push each phase's work to its branch.
