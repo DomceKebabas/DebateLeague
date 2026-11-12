@@ -2,6 +2,8 @@
 
 Guidance for Claude Code (and humans) working in this repo.
 
+> **Ongoing work: read [`docs/ROADMAP.md`](docs/ROADMAP.md) first.** It holds the approved production-readiness plan (Phases 0–9), current status, the decision log, open owner actions, and the ⚖️ architectural decisions that need the owner's input. Keep it updated as work lands.
+
 ## What this is
 
 DebateLeague is a debate game for groups. Users join groups and vote PRO or CON on a debate topic. Teams are built from the votes, members take turns submitting word-limited arguments, and then an AI (OpenAI, or a mock) scores the teams and each person. Scores feed a leaderboard.
@@ -144,6 +146,15 @@ Read these before touching the related code. Don't "fix" them as a side effect o
 
 ## Rules
 
+- **Consult the owner before every big architectural decision.** That includes:
+  - new layers, projects, patterns or frameworks
+  - data-access or schema strategy
+  - auth and security model changes
+  - breaking contract changes
+  - new dependencies
+  - the ⚖️ items in `docs/ROADMAP.md`
+
+  Present the options with a recommendation and wait for an answer. Then record the decision in the roadmap's decision log. Small fixes in an already-decided direction don't need this.
 - **Never change public APIs without asking first.** That includes:
   - controller routes, HTTP verbs, request and response DTO shapes, and JSON property names/casing
   - enum string values
@@ -157,4 +168,4 @@ Read these before touching the related code. Don't "fix" them as a side effect o
 - **Never commit secrets** (`appsettings*.json` with keys, `.env`, `debate.db`). Never call the real OpenAI API in tests. Keep `EnableAIEvaluation=false`.
 - Keep changes small and scoped. Fix the item from the fragile list you were asked to fix, not everything nearby.
 - Don't add new NuGet or npm dependencies, or bump framework versions, without asking.
-- Work on a branch, not `main` (the current working branch is `Fixing_Legacy`). Commit only when asked.
+- Work on a branch, never directly on `main`. Each roadmap phase gets its own branch, `phaseN/<name>`, stacked on the previous phase until that phase is merged. Commit and push each phase's work to its branch.
