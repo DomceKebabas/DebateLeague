@@ -113,6 +113,8 @@ public class TeamService : ITeamService
 
     public async Task<List<TeamReadDto>> GetDebateTeamsAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var teams = await _context.Teams
             .Include(t => t.Members)
             .ThenInclude(m => m.User)
@@ -142,6 +144,8 @@ public class TeamService : ITeamService
 
     public async Task<TeamReadDto?> GetUserTeamAsync(int debateId, string userId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var team = await _context.Teams
             .Include(t => t.Members)
             .ThenInclude(m => m.User)

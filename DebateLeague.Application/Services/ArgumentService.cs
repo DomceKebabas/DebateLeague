@@ -13,15 +13,18 @@ public class ArgumentService : IArgumentService
     private readonly IAppDbContext _context;
     private readonly ITurnService _turnService;
     private readonly IEvaluationQueue _evaluationQueue;
+    private readonly ICurrentUser _currentUser;
 
     public ArgumentService(
         IAppDbContext context,
         ITurnService turnService,
-        IEvaluationQueue evaluationQueue)
+        IEvaluationQueue evaluationQueue,
+        ICurrentUser currentUser)
     {
         _context = context;
         _turnService = turnService;
         _evaluationQueue = evaluationQueue;
+        _currentUser = currentUser;
     }
 
     private int CountWords(string text)
@@ -141,6 +144,8 @@ public class ArgumentService : IArgumentService
         if (argument == null)
             return null;
 
+        await GroupAccess.EnsureDebateMemberAsync(_context, argument.DebateRoundId, _currentUser.UserId);
+
         return new ArgumentReadDto
         {
             Id = argument.Id,
@@ -233,6 +238,8 @@ public class ArgumentService : IArgumentService
 
     public async Task<List<ArgumentReadDto>> GetArgumentsByDebateAsync(int debateRoundId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateRoundId, _currentUser.UserId);
+
         var arguments = await _context.Arguments
             .Include(a => a.User)
             .Where(a => a.DebateRoundId == debateRoundId)

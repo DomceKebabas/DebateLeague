@@ -29,9 +29,10 @@ public class GroupController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize]
     public async Task<IActionResult> GetGroupById(int id)
     {
-        var group = await _groupService.GetGroupByIdAsync(id);
+        var group = await _groupService.GetGroupByIdAsync(id, _currentUser.UserId);
         
         if (group == null)
             return NotFound(new { message = "Group not found" });
@@ -116,6 +117,7 @@ public class GroupController : ControllerBase
     }
 
     [HttpGet("{groupId}/members")]
+    [Authorize]
     public async Task<IActionResult> GetGroupMembers(int groupId)
     {
         var members = await _groupService.GetGroupMembersAsync(groupId);

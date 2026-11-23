@@ -1,100 +1,104 @@
 ﻿using System.Security.Claims;
+using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.API.Hubs;
 
+/// <summary>
+/// Realtime channel. Clients may only join the rooms of groups (and debates) they belong to, and
+/// may only speak in a group they have joined. Server-to-client pushes (DebateEvaluated,
+/// ReceiveMessage from POST /Message, ...) go through <see cref="SignalRDebateNotifier"/>;
+/// the old client-callable broadcast methods (NotifyNewArgument, NotifyNewVote,
+/// BroadcastDebateResults) were removed in Phase 4 because any client could use them to push
+/// fake results to a group.
+/// </summary>
 [Authorize]
 public class DebateHub : Hub
 {
-    public override async Task OnConnectedAsync()
+    private readonly IAppDbContext _db;
+
+    public DebateHub(IAppDbContext db)
     {
-        // Connection established - no need to broadcast to all clients
-        await base.OnConnectedAsync();
+        _db = db;
     }
 
-    public override async Task OnDisconnectedAsync(Exception? exception)
+    private string? UserId => Context.User?.FindFirstValue(ClaimTypes.NameIdentifier);
+    private string UserName => Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
+
+    private async Task EnsureGroupMemberAsync(int groupId)
     {
-        // Connection closed - no need to broadcast to all clients
-        await base.OnDisconnectedAsync(exception);
+        var userId = UserId;
+        var isMember = userId != null &&
+            await _db.GroupMembers.AnyAsync(m => m.GroupId == groupId && m.UserId == userId);
+        if (!isMember)
+            throw new HubException("You are not a member of this group.");
     }
 
     // Join a specific debate room
     public async Task JoinDebate(int debateId)
     {
-        var debateRoomKey = $"debate_{debateId}";
-        await Groups.AddToGroupAsync(Context.ConnectionId, debateRoomKey);
+        var groupId = await _db.DebateRounds
+            .Where(d => d.Id == debateId)
+            .Select(d => (int?)d.GroupId)
+            .FirstOrDefaultAsync();
+        if (groupId == null)
+            throw new HubException("Debate not found.");
+        await EnsureGroupMemberAsync(groupId.Value);
+
+        await Groups.AddToGroupAsync(Context.ConnectionId, $"debate_{debateId}");
     }
 
     // Leave a specific debate room
     public async Task LeaveDebate(int debateId)
     {
-        var debateRoomKey = $"debate_{debateId}";
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, debateRoomKey);
+        await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"debate_{debateId}");
     }
 
-    // Join a specific group (debate room)
+    // Join a group's room
     public async Task JoinGroup(int groupId)
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
+        await EnsureGroupMemberAsync(groupId);
+
         await Groups.AddToGroupAsync(Context.ConnectionId, groupId.ToString());
         await Clients.Group(groupId.ToString())
-            .SendAsync("UserJoinedGroup", userName, groupId);
+            .SendAsync("UserJoinedGroup", UserName, groupId);
     }
 
-    // Leave a specific group
+    // Leave a group's room
     public async Task LeaveGroup(int groupId)
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupId.ToString());
         await Clients.Group(groupId.ToString())
-            .SendAsync("UserLeftGroup", userName, groupId);
+            .SendAsync("UserLeftGroup", UserName, groupId);
     }
 
-    // Send message to a specific group
+    // Send a chat message to a group the caller belongs to
     public async Task SendMessageToGroup(int groupId, string message)
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
-        var userId = Context.User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
-        
+        await EnsureGroupMemberAsync(groupId);
+
+        if (string.IsNullOrWhiteSpace(message) || message.Length > 1000)
+            throw new HubException("Messages must be between 1 and 1000 characters.");
+
         await Clients.Group(groupId.ToString())
             .SendAsync("ReceiveMessage", new
             {
-                Username = userName,
-                UserId = userId,
+                Username = UserName,
+                UserId = UserId ?? string.Empty,
                 Content = message,
                 Timestamp = DateTime.UtcNow,
                 GroupId = groupId
             });
     }
 
-    // Notify group about new argument
-    public async Task NotifyNewArgument(int groupId, int debateId, object argument)
-    {
-        await Clients.Group(groupId.ToString())
-            .SendAsync("NewArgument", debateId, argument);
-    }
-
-    // Notify group about new vote
-    public async Task NotifyNewVote(int groupId, int debateId, bool isPro)
-    {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
-        await Clients.Group(groupId.ToString())
-            .SendAsync("NewVote", debateId, userName, isPro);
-    }
-
-    // Notify typing indicator
+    // Typing indicator for the other members of a group
     public async Task NotifyTyping(int groupId, bool isTyping)
     {
-        var userName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Unknown";
-        await Clients.OthersInGroup(groupId.ToString())
-            .SendAsync("UserTyping", userName, isTyping);
-    }
+        await EnsureGroupMemberAsync(groupId);
 
-    // Broadcast debate results
-    public async Task BroadcastDebateResults(int groupId, int debateId, object results)
-    {
-        await Clients.Group(groupId.ToString())
-            .SendAsync("DebateResults", debateId, results);
+        await Clients.OthersInGroup(groupId.ToString())
+            .SendAsync("UserTyping", UserName, isTyping);
     }
 }

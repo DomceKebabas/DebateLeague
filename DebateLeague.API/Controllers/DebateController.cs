@@ -19,6 +19,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("active")]
+    [Authorize]
     public async Task<IActionResult> GetActiveDebates([FromQuery] int? groupId)
     {
         var debates = await _debateService.GetActiveDebatesAsync(groupId);
@@ -26,6 +27,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize]
     public async Task<IActionResult> GetDebateById(int id)
     {
         var debate = await _debateService.GetDebateByIdAsync(id);
@@ -113,6 +115,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{debateId}/arguments")]
+    [Authorize]
     public async Task<IActionResult> GetDebateArguments(int debateId)
     {
         var arguments = await _debateService.GetDebateArgumentsAsync(debateId);
@@ -120,6 +123,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{debateId}/result")]
+    [Authorize]
     public async Task<IActionResult> GetDebateResult(int debateId)
     {
         var result = await _debateService.GetDebateResultAsync(debateId);

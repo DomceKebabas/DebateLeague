@@ -43,6 +43,8 @@ public class TurnService : ITurnService
 
     public async Task<TurnReadDto?> InitializeFirstTurnAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var existingTurn = await _context.Turns
             .FirstOrDefaultAsync(m => m.DebateRoundId == debateId);
 
@@ -82,6 +84,8 @@ public class TurnService : ITurnService
 
     public async Task<TurnReadDto?> GetCurrentTurnAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var turn = await _context.Turns
             .Include(t => t.TeamMember)
             .ThenInclude(m => m.User)
@@ -98,6 +102,8 @@ public class TurnService : ITurnService
 
     public async Task<List<TurnReadDto>> GetTurnHistoryAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var turns =  await _context.Turns
             .Include(t => t.TeamMember)
             .ThenInclude(m => m.User)
