@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.DTOs.Group;
+using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.DTOs.Team;
 using DebateLeague.Application.DTOs.Turn;
 using DebateLeague.Application.DTOs.User;
@@ -65,6 +66,12 @@ public class ApiDriver
             var invite = await owner.Client.PostAsJsonAsync("/api/Invitation/invite-user",
                 new { groupId = group.Id, username = member.Username }, Json);
             await EnsureSuccessAsync(invite, $"invite {member.Username}");
+
+            // Invite-by-username creates a pending invitation (D7); the member accepts it.
+            var mine = await member.Client.GetFromJsonAsync<List<InvitationReadDto>>("/api/Invitation/mine", Json);
+            var pending = mine!.Single(i => i.GroupId == group.Id);
+            var accept = await member.Client.PostAsync($"/api/Invitation/{pending.Code}/accept", null);
+            await EnsureSuccessAsync(accept, $"{member.Username} accepts the invitation");
         }
 
         return group;

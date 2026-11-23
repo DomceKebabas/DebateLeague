@@ -249,6 +249,9 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                     b.Property<int>("GroupId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("InvitedUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsUsed")
                         .HasColumnType("INTEGER");
 
@@ -263,6 +266,8 @@ namespace DebateLeague.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedById");
 
                     b.HasIndex("GroupId");
+
+                    b.HasIndex("InvitedUserId");
 
                     b.HasIndex("UsedById");
 

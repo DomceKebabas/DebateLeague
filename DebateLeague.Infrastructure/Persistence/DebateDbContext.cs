@@ -32,6 +32,10 @@ public class DebateDbContext : DbContext, IAppDbContext
             .HasIndex(u => u.Email)
             .IsUnique();
 
+        // Looking up "my pending invitations" by invited user
+        modelBuilder.Entity<Invitation>()
+            .HasIndex(i => i.InvitedUserId);
+
         // Add unique constraint on Team (DebateRoundId, IsPro) to prevent duplicate teams
         modelBuilder.Entity<Team>()
             .HasIndex(t => new { t.DebateRoundId, t.IsPro })

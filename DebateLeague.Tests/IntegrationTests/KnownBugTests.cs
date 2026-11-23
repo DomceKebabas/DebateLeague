@@ -54,20 +54,6 @@ public class KnownBugTests : IClassFixture<DebateLeagueApiFactory>
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [KnownBugFact("POST /api/Group/{id}/join lets anyone join any group, bypassing invitations", "Phase 3")]
-    public async Task JoinGroup_WithoutInvitation_IsRejected()
-    {
-        var owner = await _api.RegisterAsync("owner");
-        var outsider = await _api.RegisterAsync("outsider");
-        var group = await _api.CreateGroupAsync(owner);
-
-        var response = await outsider.Client.PostAsync($"/api/Group/{group.Id}/join", null);
-
-        Assert.False(response.IsSuccessStatusCode, "joining without an invitation should be rejected");
-        Assert.False(await _factory.QueryDbAsync(db =>
-            db.GroupMembers.AnyAsync(m => m.GroupId == group.Id && m.UserId == outsider.Id)));
-    }
-
     [KnownBugFact("Group member lists are readable without authentication", "Phase 4")]
     public async Task GroupMembers_RequiresAuthentication()
     {

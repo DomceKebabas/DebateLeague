@@ -96,21 +96,8 @@ public class GroupController : ControllerBase
         return NoContent();
     }
 
-    [HttpPost("{groupId}/join")]
-    [Authorize]
-    public async Task<IActionResult> JoinGroup(int groupId)
-    {
-        var userId = _currentUser.UserId;
-        if (string.IsNullOrEmpty(userId))
-            return Unauthorized(new { message = "Invalid token" });
-
-        var result = await _groupService.JoinGroupAsync(groupId, userId);
-        
-        if (!result)
-            return BadRequest(new { message = "Failed to join group. You may already be a member or the group doesn't exist" });
-
-        return Ok(new { message = "Successfully joined group" });
-    }
+    // POST /api/Group/{id}/join was removed in Phase 3: it let anyone join any group.
+    // Membership now comes only from an invitation (POST /api/Invitation/{code}/accept).
 
     [HttpPost("{groupId}/leave")]
     [Authorize]
