@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-25 (end of the Phase 5 session; see "Session handoff" below)
+- Last updated: 2026-11-25 (end of the Phase 5 session, #27 merged; see "Session handoff" below)
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -24,7 +24,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 2 | Architecture | ✅ Merged (its commits came in with #25) | `phase2/architecture` |
 | 3 | Domain debt | ✅ Merged | PR #25 |
 | 4 | Technical debt and security | ✅ Merged (squashed) | PR #26 |
-| 5 | PostgreSQL | ✅ Done. **PR #27 open**, waiting for CI (first run of the Testcontainers tests) and the owner's merge | PR #27, `phase5/postgres` |
+| 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
@@ -39,14 +39,14 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 - [ ] Delete `C:\Users\Domce\DebateLeague-backup-2026-11-12\` once GitHub confirms the purge. It contains the old keys.
 - [x] Merge the Phase 0 and Phase 1 PRs (#23, #24).
 - [x] Merge Phases 2, 3 and 4 (#25, #26).
-- [ ] Check CI on PR #27 (the Testcontainers tests run on GitHub's runners for the first time) and merge it.
+- [x] Merge PR #27 (Phase 5).
 - [ ] Local setup after Phase 5 (SQLite is gone; old `debate.db` files are not upgraded and hold no data worth keeping). From the repo root: `docker compose up -d db` (PostgreSQL on host port 5433). From `DebateLeague.API/`: `dotnet user-secrets set "JWT:SigningKey" "<64+ chars>"`, then `dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev"`, then `dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .`, then `dotnet run`.
 - [ ] Optional: delete `debate.db` files left from the SQLite days. A PostgreSQL server is already running on this machine's port 5432 (not ours); compose uses 5433 to stay clear of it.
 - [ ] Try the app in a browser once: log in, wait for a token refresh (set `JWT:AccessTokenMinutes` to 1 to see it fast), play a debate with two accounts in two tabs, check pending invitations. Nobody has clicked through the frontend since Phase 3.
 
 ### Next up
 
-Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Start from `main` once #27 is merged (otherwise branch `phase6/frontend` off `phase5/postgres`).
+Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Branch `phase6/frontend` off `main`.
 
 **Before coding, ask the owner D13** (API types in the frontend: the recommendation is `openapi-typescript` generated from the backend's OpenAPI, which is a new dev dependency) and agree the migration order (suggested: Vite and TypeScript first with the same screens, then Tailwind v4, then React Router, then TanStack Query, then split `DebateRoomScreen.js`).
 
@@ -63,7 +63,7 @@ After Phase 6 the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle`
 ## Session handoff (read this when starting a new session)
 
 State at the end of the Phase 5 session (2026-11-25):
-- `main` has Phases 0 to 4. **PR #27 (`phase5/postgres`) is open** with the two Phase 5 commits on top of `main`. Nothing else is in flight. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
+- `main` has Phases 0 to 5 (#27 was squash-merged). Nothing else is in flight. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
 - 165 tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s). `dotnet build` has 0 warnings and warnings are errors. The frontend builds with `npm run build` (use `CI=false` until Phase 6); its tests do not run.
 - Open decisions: only **D13** (Phase 6), D14 (hosting, Phase 8) and D15 (SignalR scale-out, Phase 8). A2 (production hosting) is also undecided.
 - Nothing has been run end to end in a browser since Phase 3; the frontend changes of Phases 3 and 4 (`GroupsScreen.js` invitations, `api.js` refresh, `AuthContext.js`) are only build-checked.
