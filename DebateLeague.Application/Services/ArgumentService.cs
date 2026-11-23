@@ -70,8 +70,8 @@ public class ArgumentService : IArgumentService
             DebateRoundId = dto.DebateRoundId,
             UserId = dto.UserId ?? string.Empty,
             Content = dto.Content,
-            IsPro = dto.IsPro,
-            IsAI = dto.IsAI,
+            IsPro = teamMember.Team.IsPro,
+            IsAI = false,
             CreatedAt = DateTime.UtcNow
         };
 
