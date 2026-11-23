@@ -5,6 +5,7 @@ using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Enums;
 using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -15,9 +16,11 @@ public class TeamService : ITeamService
     private const int DEFAULT_WORDS_PER_MEMBER = 300;
     private static readonly Random _random = new Random();
     private readonly ICurrentUser _currentUser;
+    private readonly ILogger<TeamService> _logger;
 
-    public TeamService(IAppDbContext context, ICurrentUser currentUser)
+    public TeamService(IAppDbContext context, ICurrentUser currentUser, ILogger<TeamService> logger)
     {
+        _logger = logger;
         _context = context;
         _currentUser = currentUser;
     }
@@ -96,7 +99,7 @@ public class TeamService : ITeamService
         {
             // Handle race condition: teams were created by another request
             // The unique constraint (DebateRoundId, IsPro) will cause this exception
-            Console.WriteLine($"Team creation race condition detected for debate {debateId}: {ex.Message}");
+            _logger.LogWarning(ex, "Team creation race detected for debate {DebateId}; returning the existing teams", debateId);
 
             // Return existing teams
             var existingTeams = await _context.Teams
@@ -185,7 +188,7 @@ public class TeamService : ITeamService
     
         if (currentLeader == null)
         {
-            Console.WriteLine($"User {userId} is not the leader of team {teamId}");
+            _logger.LogInformation("User {UserId} is not the leader of team {TeamId}", userId, teamId);
             return false;
         }
     
@@ -204,7 +207,7 @@ public class TeamService : ITeamService
     
         if (nextLeader == null)
         {
-            Console.WriteLine($"No next leader found for team {teamId}");
+            _logger.LogWarning("No next leader found for team {TeamId}", teamId);
             return false;
         }
     
@@ -214,7 +217,7 @@ public class TeamService : ITeamService
     
         await _context.SaveChangesAsync();
     
-        Console.WriteLine($"Leadership transferred from {currentLeader.UserId} to {nextLeader.UserId} in team {teamId}");
+        _logger.LogInformation("Leadership of team {TeamId} moved from {From} to {To}", teamId, currentLeader.UserId, nextLeader.UserId);
     
         return true;
     }

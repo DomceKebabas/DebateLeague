@@ -3,6 +3,7 @@ using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -13,9 +14,11 @@ public class MessageService : IMessageService
     private readonly IAppDbContext _context;
     private readonly ICurrentUser _currentUser;
     private readonly TimeProvider _time;
+    private readonly ILogger<MessageService> _logger;
 
-    public MessageService(IAppDbContext context, ICurrentUser currentUser, TimeProvider time)
+    public MessageService(IAppDbContext context, ICurrentUser currentUser, TimeProvider time, ILogger<MessageService> logger)
     {
+        _logger = logger;
         _context = context;
         _currentUser = currentUser;
         _time = time;
@@ -43,7 +46,7 @@ public class MessageService : IMessageService
             var group = await _context.Groups.FindAsync(dto.GroupId);
             if (group == null)
             {
-                Console.WriteLine($"Group not found: {dto.GroupId}");
+                _logger.LogInformation("Message rejected: group {GroupId} not found", dto.GroupId);
                 return null;
             }
 
@@ -52,7 +55,7 @@ public class MessageService : IMessageService
             var user = await _context.Users.FindAsync(dto.UserId);
             if (user == null)
             {
-                Console.WriteLine($"User not found: {dto.UserId}");
+                _logger.LogInformation("Message rejected: user {UserId} not found", dto.UserId);
                 return null;
             }
 
@@ -62,12 +65,12 @@ public class MessageService : IMessageService
                 var debate = await _context.DebateRounds.FindAsync(dto.DebateRoundId.Value);
                 if (debate == null)
                 {
-                    Console.WriteLine($"Debate not found: {dto.DebateRoundId.Value}");
+                    _logger.LogInformation("Message rejected: debate {DebateId} not found", dto.DebateRoundId.Value);
                     return null;
                 }
                 if (debate.GroupId != dto.GroupId)
                 {
-                    Console.WriteLine($"Debate {dto.DebateRoundId.Value} doesn't belong to group {dto.GroupId}");
+                    _logger.LogInformation("Message rejected: debate {DebateId} is not part of group {GroupId}", dto.DebateRoundId.Value, dto.GroupId);
                     return null;
                 }
             }
@@ -98,8 +101,7 @@ public class MessageService : IMessageService
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Error in CreateMessageAsync: {ex.Message}");
-            Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            _logger.LogError(ex, "Creating a message in group {GroupId} failed", dto.GroupId);
             throw;
         }
     }

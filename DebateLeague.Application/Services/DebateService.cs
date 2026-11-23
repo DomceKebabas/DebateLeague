@@ -8,6 +8,7 @@ using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Exceptions;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -16,9 +17,11 @@ public class DebateService : IDebateService
     private readonly IAppDbContext _context;
     private readonly TimeProvider _time;
     private readonly ICurrentUser _currentUser;
+    private readonly ILogger<DebateService> _logger;
 
-    public DebateService(IAppDbContext context, TimeProvider time, ICurrentUser currentUser)
+    public DebateService(IAppDbContext context, TimeProvider time, ICurrentUser currentUser, ILogger<DebateService> logger)
     {
+        _logger = logger;
         _context = context;
         _time = time;
         _currentUser = currentUser;
@@ -204,7 +207,7 @@ public class DebateService : IDebateService
     
         if (debate == null || debate.Status != DebateStatus.Active)
         {
-            Console.WriteLine($"Vote failed: Debate {debateId} not found or not active");
+            _logger.LogInformation("Vote rejected: debate {DebateId} not found or not active", debateId);
             return false;
         }
 
@@ -212,7 +215,7 @@ public class DebateService : IDebateService
         var isMember = debate.Group.GroupMembers.Any(gm => gm.UserId == userId);
         if (!isMember)
         {
-            Console.WriteLine($"User {userId} is not a member of group {debate.GroupId}");
+            _logger.LogInformation("Vote rejected: user {UserId} is not a member of group {GroupId}", userId, debate.GroupId);
             return false;
         }
 
@@ -222,7 +225,7 @@ public class DebateService : IDebateService
 
         if (existingVote != null)
         {
-            Console.WriteLine($"User {userId} already voted for debate {debateId}");
+            _logger.LogInformation("Vote rejected: user {UserId} already voted in debate {DebateId}", userId, debateId);
             return false;
         }
 
@@ -238,7 +241,7 @@ public class DebateService : IDebateService
         _context.Votes.Add(vote);
         await _context.SaveChangesAsync();
     
-        Console.WriteLine($"Vote recorded: User {userId} voted {(isPro ? "PRO" : "CON")} for debate {debateId}");
+        _logger.LogInformation("Vote recorded: user {UserId} voted {Side} in debate {DebateId}", userId, isPro ? "PRO" : "CON", debateId);
     
         return true;
     }

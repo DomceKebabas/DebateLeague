@@ -5,6 +5,7 @@ using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Exceptions;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -14,17 +15,20 @@ public class ArgumentService : IArgumentService
     private readonly ITurnService _turnService;
     private readonly IEvaluationQueue _evaluationQueue;
     private readonly ICurrentUser _currentUser;
+    private readonly ILogger<ArgumentService> _logger;
 
     public ArgumentService(
         IAppDbContext context,
         ITurnService turnService,
         IEvaluationQueue evaluationQueue,
-        ICurrentUser currentUser)
+        ICurrentUser currentUser,
+        ILogger<ArgumentService> logger)
     {
         _context = context;
         _turnService = turnService;
         _evaluationQueue = evaluationQueue;
         _currentUser = currentUser;
+        _logger = logger;
     }
 
     private int CountWords(string text)
@@ -130,7 +134,7 @@ public class ArgumentService : IArgumentService
             .Distinct()
             .CountAsync();
 
-        Console.WriteLine($"📊 Debate {debateId}: {submittedCount}/{totalMembers} members submitted");
+        _logger.LogInformation("Debate {DebateId}: {Submitted}/{Members} members submitted", debateId, submittedCount, totalMembers);
 
         return submittedCount >= totalMembers;
     }
