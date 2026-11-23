@@ -1,0 +1,31 @@
+# Local development database. The API itself runs with `dotnet run` (see CLAUDE.md).
+#
+#   docker compose up -d db
+#   cd DebateLeague.API
+#   dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev"
+#   dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .
+#
+# Port 5433 (not 5432) so it does not clash with a PostgreSQL already installed on the machine;
+# set DB_PORT to change it.
+# The password below is for local development only. Production uses its own database and
+# secrets (ConnectionStrings__Default); never reuse these values there.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: debateleague
+      POSTGRES_USER: debateleague
+      POSTGRES_PASSWORD: debateleague_dev
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - debateleague-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U debateleague -d debateleague"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  debateleague-db:

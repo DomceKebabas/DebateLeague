@@ -1,22 +1,22 @@
 using DebateLeague.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Npgsql;
+using Testcontainers.PostgreSql;
 
 namespace DebateLeague.Tests.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// Boots the real API in-process against a throwaway SQLite file database.
+/// Boots the real API in-process against a throwaway PostgreSQL database.
 ///
-/// - The schema is created by running the real EF migrations (so migrations are tested too).
-/// - A temp *file* is used instead of SQLite in-memory because the evaluation worker runs on
-///   its own thread with its own DbContext; separate connections to one file are safe,
-///   whereas one shared in-memory connection is not thread-safe.
+/// - One PostgreSQL container (Testcontainers) is shared by the whole test run, and every factory
+///   gets its own empty database in it, so test classes stay isolated. If the environment variable
+///   TEST_POSTGRES_CONNECTION is set (for example a CI service container), that server is used
+///   instead of starting a container.
+/// - The schema is created by running the real EF migration (so the migration is tested too).
 /// - AI evaluation is disabled, so the deterministic MockDebateScorer is used. Tests never call OpenAI.
 /// - The real DebateEvaluationWorker runs (it is the only evaluation path), polling every
 ///   second instead of 30 s; submissions also wake it immediately.
@@ -29,15 +29,18 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
     /// <summary>Auth requests allowed per minute. Generous by default; the rate-limit test sets it low before first use.</summary>
     public string AuthPermitPerMinute { get; set; } = "100000";
 
-    private readonly string _databasePath =
-        Path.Combine(Path.GetTempPath(), $"debateleague-tests-{Guid.NewGuid():N}.db");
+    private readonly string _databaseName = $"dl_test_{Guid.NewGuid():N}";
+    private string? _connectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
 
+        _connectionString = SharedPostgres.CreateDatabase(_databaseName);
+
         // UseSetting (host configuration) is visible to code that reads builder.Configuration
         // before Build() in Program.cs, unlike ConfigureAppConfiguration.
+        builder.UseSetting("ConnectionStrings:Default", _connectionString);
         builder.UseSetting("JWT:SigningKey", TestSigningKey);
         builder.UseSetting("JWT:Issuer", "DebateLeague");
         builder.UseSetting("JWT:Audience", "DebateUsers");
@@ -47,11 +50,6 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
-            // Replace the hard-coded "Data Source=debate.db" registration from Program.cs.
-            services.RemoveAll<DbContextOptions<DebateDbContext>>();
-            services.RemoveAll<IDbContextOptionsConfiguration<DebateDbContext>>();
-            services.AddDbContext<DebateDbContext>(o => o.UseSqlite($"Data Source={_databasePath}"));
-
             // Hosted services start in registration order, so inserting this first guarantees
             // the schema exists before the evaluation worker's first cycle.
             services.Insert(0, ServiceDescriptor.Singleton<IHostedService, MigrateDatabaseOnStart>());
@@ -69,12 +67,62 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (!disposing) return;
+        if (!disposing || _connectionString == null) return;
 
-        SqliteConnection.ClearAllPools();
-        foreach (var file in new[] { _databasePath, _databasePath + "-wal", _databasePath + "-shm" })
+        SharedPostgres.DropDatabase(_databaseName);
+    }
+}
+
+/// <summary>One PostgreSQL server for the whole test run, with a database per test class.</summary>
+internal static class SharedPostgres
+{
+    private static readonly object Gate = new();
+    private static PostgreSqlContainer? _container;
+    private static string? _adminConnectionString;
+
+    private static string AdminConnectionString()
+    {
+        lock (Gate)
         {
-            try { File.Delete(file); } catch (IOException) { /* best effort */ }
+            if (_adminConnectionString != null) return _adminConnectionString;
+
+            var external = Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION");
+            if (!string.IsNullOrWhiteSpace(external))
+                return _adminConnectionString = external;
+
+            // The container is stopped by Testcontainers' resource reaper when the test run ends.
+            _container = new PostgreSqlBuilder("postgres:17-alpine").Build();
+            _container.StartAsync().GetAwaiter().GetResult();
+            return _adminConnectionString = _container.GetConnectionString();
+        }
+    }
+
+    public static string CreateDatabase(string name)
+    {
+        var admin = AdminConnectionString();
+        using (var connection = new NpgsqlConnection(admin))
+        {
+            connection.Open();
+            using var command = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+            command.ExecuteNonQuery();
+        }
+
+        return new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+    }
+
+    public static void DropDatabase(string name)
+    {
+        try
+        {
+            NpgsqlConnection.ClearAllPools();
+            using var connection = new NpgsqlConnection(AdminConnectionString());
+            connection.Open();
+            using var command = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", connection);
+            command.ExecuteNonQuery();
+        }
+        catch (Exception)
+        {
+            // Best effort: the container is thrown away at the end of the run anyway.
         }
     }
 }

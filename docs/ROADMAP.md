@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-24
+- Last updated: 2026-11-25
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -24,9 +24,9 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 2 | Architecture | ✅ Done. PR to open and merge | `phase2/architecture` |
 | 3 | Domain debt | ✅ Done (stacked on `phase2/architecture`). PR to open and merge | `phase3/domain-debt` |
 | 4 | Technical debt and security | ✅ Done (stacked on `phase3/domain-debt`). PR to open and merge | `phase4/security` |
-| 5 | PostgreSQL | Not started | — |
+| 5 | PostgreSQL | ✅ Done (stacked on `phase4/security`). PR to open and merge | `phase5/postgres` |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
-| 7 | Testing (continuous) | In progress: 164 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
+| 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
 
@@ -44,9 +44,9 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 5 (PostgreSQL), on a new branch `phase5/postgres` stacked on `phase4/security` until the earlier phases are merged.
+Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query), on a new branch `phase6/frontend` stacked on `phase5/postgres` until the earlier phases are merged.
 
-**Before coding, consult the owner on D12** (below). Phase 5 also removes the `NuGetAuditSuppress` in `Directory.Build.props` and the SQLite-only migrations (see Phase 4's carried-over list).
+**Before coding, consult the owner on D13** (API types in the frontend) and on the Vite/TypeScript migration order. Phase 6 also covers the items the earlier phases left for the frontend: show "Create Teams" only to the owner, client-side password rule, and the two warnings from `exhaustive-deps`.
 
 ## Decision log
 
@@ -67,6 +67,7 @@ Phase 5 (PostgreSQL), on a new branch `phase5/postgres` stacked on `phase4/secur
 | D7 | Invite-by-username | A pending invitation the invited user accepts (`Invitation.InvitedUserId`, `GET /Invitation/mine`). The user is no longer added directly | 2026-11-23 |
 | D8 | Arguments per debate | One per player per debate, kept. Chosen for short, quick games; multi-round debates are a possible later feature | 2026-11-23 (owner: "whatever makes the game more fun") |
 | D9 | Auth tokens | A 1-hour access token (`JWT:AccessTokenMinutes`) plus a rotating refresh token in an httpOnly cookie, one cookie per user (`dl_rt_<userId>`) so several accounts can share a browser. Hashed in the new `RefreshTokens` table. Reuse of an old token after 30 s ends all of that user's sessions | 2026-11-24 |
+| D12 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`; the SQLite migrations (including the broken `SyncDatabaseSchema`) are deleted. No production data is kept, and existing local `debate.db` files are recreated | 2026-11-24 |
 | D10 | Error format | RFC 7807 ProblemDetails from one `IExceptionHandler`, with a `message` field kept for the frontend | 2026-11-24 |
 | D11 | Validation | DataAnnotations on the input DTOs, no new dependency | 2026-11-24 |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
@@ -77,7 +78,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D12 | 5 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`, assuming no production data to keep. |
 | D13 | 6 | API types in the frontend | Generate them from OpenAPI with `openapi-typescript`. |
 | D14 | 8 | Hosting platform, when ready | Open (see A2). |
 | D15 | 8 | SignalR scale-out | A single instance first. A Redis backplane or Azure SignalR only when going multi-instance. |
@@ -208,7 +208,7 @@ What was done:
 Not done, on purpose:
 - **No ASP.NET policy classes** (`GroupMember`, `GroupOwner`, `TurnHolder`): the rules live in the services (`GroupAccess`, `TurnService`) so they run the same from HTTP, the hub and the worker.
 - **OpenTelemetry** (optional in the plan) was skipped.
-- **The SQLite native-library advisory** (`SQLitePCLRaw.lib.e_sqlite3` 2.1.10, High) is suppressed, not fixed. Upgrading the library makes SQLite reject a raw column name in the applied migration `SyncDatabaseSchema`, so a fresh database cannot be built. Phase 5 replaces the migrations with one Postgres baseline, which removes the problem; remove the suppression then.
+- **(Resolved in Phase 5, SQLite is gone.) The SQLite native-library advisory** (`SQLitePCLRaw.lib.e_sqlite3` 2.1.10, High) is suppressed, not fixed. Upgrading the library makes SQLite reject a raw column name in the applied migration `SyncDatabaseSchema`, so a fresh database cannot be built. Phase 5 replaces the migrations with one Postgres baseline, which removes the problem; remove the suppression then.
 - Frontend: registration shows the server's validation message, but there is no client-side check of the new password rule yet (Phase 6).
 
 #### Original Phase 4 plan (for reference)
@@ -231,7 +231,23 @@ Not done, on purpose:
   - Add `Directory.Build.props` (`TreatWarningsAsErrors`), Central Package Management and `.editorconfig`.
   - Fix the 8 warnings, and fix or delete `DebateLeague.API.http`.
 
-### Phase 5: PostgreSQL (size M)
+### Phase 5: PostgreSQL (✅ done)
+
+Branch `phase5/postgres`, 165 tests, all running on a real PostgreSQL.
+
+What was done:
+1. **Provider (A3):** Npgsql replaces SQLite. The connection string comes from `ConnectionStrings:Default` (a secret: user-secrets in dev, an environment variable in production) and the app fails at startup without it.
+2. **D12:** the SQLite migrations (and the broken `SyncDatabaseSchema`) were deleted and replaced by one baseline, `InitialCreate`. The `SQLitePCLRaw` advisory and its `NuGetAuditSuppress` are gone. Old `debate.db` files are not upgraded.
+3. **Model:** `xmin` concurrency tokens on `User`, `DebateRound`, `Team` and `TeamMember` (a conflict returns 409); new unique indexes on `Users.Username`, `Invitations.Code`, `Turns(DebateRoundId, TurnNumber)` and `Arguments(DebateRoundId, UserId)`; an index on `Messages(GroupId, SentAt)`; and `Messages.DebateRoundId` is `SET NULL` on delete, so deleting a debate no longer fails when it has chat messages.
+4. **Local:** `docker-compose.yml` runs PostgreSQL 17 on host port 5433 (5432 was already in use on this machine). The baseline migration was applied to it and checked (14 tables plus the history table).
+5. **Tests:** Testcontainers starts one PostgreSQL for the run and gives every test class its own database; `TEST_POSTGRES_CONNECTION` points at an existing server instead. `MigrationTests` (it tested the old SQLite upgrade) was removed, and `ConcurrencyTests` was added.
+6. **Packages:** Npgsql.EntityFrameworkCore.PostgreSQL 9.0.4 and Testcontainers.PostgreSql 4.17.0 (both approved).
+
+Not done:
+- The `efbundle` deployment step belongs to Phase 8 (CD); the command is documented in CLAUDE.md.
+- CI was not changed. GitHub's Ubuntu runners have Docker, so Testcontainers should work there, but the first CI run on this branch has not been seen.
+
+#### Original Phase 5 plan (for reference)
 
 - Use Npgsql, with the connection string from `ConnectionStrings:Default`; it's hard-coded today in `Program.cs` and `DebateDbContextFactory`.
 - Reset to a single Postgres baseline migration (D12).

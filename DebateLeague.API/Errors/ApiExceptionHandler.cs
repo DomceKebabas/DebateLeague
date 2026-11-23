@@ -1,6 +1,7 @@
 using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.API.Errors;
 
@@ -30,6 +31,7 @@ public class ApiExceptionHandler : IExceptionHandler
             ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
             ConflictException => (StatusCodes.Status409Conflict, "Conflict"),
             DomainException => (StatusCodes.Status400BadRequest, "Bad request"),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Conflict"),
             _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred")
         };
 
@@ -37,6 +39,11 @@ public class ApiExceptionHandler : IExceptionHandler
         if (exception is DomainException)
         {
             detail = exception.Message;
+        }
+        else if (exception is DbUpdateConcurrencyException)
+        {
+            // Someone else changed the same row first (optimistic concurrency): the client can retry.
+            detail = "This was changed by someone else at the same moment. Please try again.";
         }
         else
         {

@@ -28,6 +28,42 @@ public class DebateDbContext : DbContext, IAppDbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        // Optimistic concurrency (PostgreSQL's xmin system column): two requests changing the same
+        // row at once no longer overwrite each other silently; the loser gets a 409.
+        foreach (var entity in new[] { typeof(User), typeof(DebateRound), typeof(Team), typeof(TeamMember) })
+        {
+            modelBuilder.Entity(entity)
+                .Property<uint>("xmin")
+                .HasColumnType("xid")
+                .ValueGeneratedOnAddOrUpdate()
+                .IsConcurrencyToken();
+        }
+
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.Username)
+            .IsUnique();
+
+        // Hot queries: the turn sequence of a debate, a group's chat page, invitation codes,
+        // and one argument per player per debate (decision D8).
+        modelBuilder.Entity<Turn>()
+            .HasIndex(t => new { t.DebateRoundId, t.TurnNumber })
+            .IsUnique();
+        modelBuilder.Entity<Message>()
+            .HasIndex(m => new { m.GroupId, m.SentAt });
+        modelBuilder.Entity<Invitation>()
+            .HasIndex(i => i.Code)
+            .IsUnique();
+        modelBuilder.Entity<Argument>()
+            .HasIndex(a => new { a.DebateRoundId, a.UserId })
+            .IsUnique();
+
+        // Deleting a debate keeps the chat messages written during it (they stay in the group chat).
+        modelBuilder.Entity<Message>()
+            .HasOne(m => m.DebateRound)
+            .WithMany()
+            .HasForeignKey(m => m.DebateRoundId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         // Add unique constraint on User.Email to prevent duplicate registrations
         modelBuilder.Entity<User>()
             .HasIndex(u => u.Email)

@@ -14,9 +14,9 @@ Clean Architecture with:
 
 - .NET 9.0
 - Entity Framework Core
-- SQLite
+- PostgreSQL (Npgsql)
 - SignalR (real-time updates)
-- Hangfire (background jobs)
+- A hosted background worker (evaluation and turn expiry)
 - JWT Authentication
 - OpenAI API (AI evaluation)
 
@@ -33,15 +33,19 @@ dotnet user-secrets set "JWT:SigningKey" "<random string, at least 64 chars>"
 # Optional, only if FeatureFlags:EnableAIEvaluation is true:
 dotnet user-secrets set "OpenAI:ApiKey" "<your OpenAI key>"
 
+# Start PostgreSQL (docker compose, host port 5433) and point the app at it
+docker compose up -d db
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev"
+
 # Create the database
 dotnet tool restore
-dotnet ef database update --project ../DebateLeague.Application --startup-project .
+dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .
 
 # Run the application
 dotnet run
 ```
 
-In production, provide secrets as environment variables (`JWT__SigningKey`, `OpenAI__ApiKey`). `appsettings.json` holds non-secret settings only. Never commit keys.
+In production, provide secrets as environment variables (`JWT__SigningKey`, `OpenAI__ApiKey`, `ConnectionStrings__Default`). `appsettings.json` holds non-secret settings only. Never commit keys.
 
 ## 📦 Project Structure
 ```
