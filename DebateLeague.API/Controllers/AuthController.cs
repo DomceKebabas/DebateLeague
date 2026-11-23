@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs;
+﻿using DebateLeague.Application.DTOs;
 using DebateLeague.Application.DTOs.User;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -12,9 +11,11 @@ namespace DebateLeague.API.Controllers;
 public class AuthController : ControllerBase
 {
         private readonly IAuthService _authService;
+        private readonly ICurrentUser _currentUser;
 
-        public AuthController(IAuthService authService)
+        public AuthController(IAuthService authService, ICurrentUser currentUser)
         {
+            _currentUser = currentUser;
             _authService = authService;
         }
 
@@ -50,7 +51,7 @@ public class AuthController : ControllerBase
         [Authorize]
         public async Task<IActionResult> GetCurrentUser()
         {
-            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var userId = _currentUser.UserId;
 
             if (string.IsNullOrEmpty(userId))
                 return Unauthorized(new { message = "Invalid token" });

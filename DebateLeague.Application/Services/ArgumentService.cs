@@ -1,27 +1,26 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace DebateLeague.Application.Services;
 
 public class ArgumentService : IArgumentService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private readonly ITurnService _turnService;
-    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IEvaluationQueue _evaluationQueue;
 
     public ArgumentService(
-        DebateDbContext context, 
-        ITurnService turnService, 
-        IServiceScopeFactory scopeFactory)
+        IAppDbContext context,
+        ITurnService turnService,
+        IEvaluationQueue evaluationQueue)
     {
         _context = context;
         _turnService = turnService;
-        _scopeFactory = scopeFactory;
+        _evaluationQueue = evaluationQueue;
     }
 
     private int CountWords(string text)
@@ -63,34 +62,20 @@ public class ArgumentService : IArgumentService
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
 
-        var wordCount = CountWords(dto.Content);
-        
-        if (wordCount > teamMember.WordsAllocated)
-            throw new InvalidOperationException(
-                $"Argument exceeds your word limit. Used: {wordCount}, Limit: {teamMember.WordsAllocated}");
-        
-        var team = teamMember.Team;
-        var wordsRemaining = team.WordLimit - team.TotalWordsUsed;
-        
-        if (wordCount > wordsRemaining)
-            throw new InvalidOperationException(
-                $"Argument exceeds team word limit. Needed: {wordCount}, Remaining: {wordsRemaining}");
+        // Enforces the personal and team word budgets (throws DomainException if exceeded).
+        teamMember.SpendWords(CountWords(dto.Content));
 
         var argument = new Argument
         {
             DebateRoundId = dto.DebateRoundId,
             UserId = dto.UserId ?? string.Empty,
             Content = dto.Content,
-            IsPro = dto.IsPro,
-            IsAI = dto.IsAI,
+            IsPro = teamMember.Team.IsPro,
+            IsAI = false,
             CreatedAt = DateTime.UtcNow
         };
 
         _context.Arguments.Add(argument);
-
-        teamMember.WordsUsed += wordCount;
-        team.TotalWordsUsed += wordCount;
-        
         await _context.SaveChangesAsync();
         
         var currentTurn = await _turnService.GetCurrentTurnAsync(dto.DebateRoundId);
@@ -99,58 +84,14 @@ public class ArgumentService : IArgumentService
             await _turnService.CompleteTurnAsync(currentTurn.Id);
         }
 
-        _ = Task.Run(async () =>
+        // Once everyone has argued, queue the debate. The evaluation worker is the only thing
+        // that evaluates (decision D3), so this can never trigger a second, racing evaluation.
+        if (await CheckAllMembersSubmittedAsync(dto.DebateRoundId))
         {
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var scopedContext = scope.ServiceProvider.GetRequiredService<DebateDbContext>();
-
-                var allSubmitted = await CheckAllMembersSubmittedAsync(dto.DebateRoundId, scopedContext);
-                if (allSubmitted)
-                {
-                    Console.WriteLine($"✅ All members submitted for debate {dto.DebateRoundId} - triggering evaluation");
-
-                    var debateToEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
-                    if (debateToEval != null && debateToEval.Status == DebateStatus.Active)
-                    {
-                        var aiService = scope.ServiceProvider.GetRequiredService<IAIService>();
-
-                        Console.WriteLine($"🤖 Starting AI evaluation for debate {dto.DebateRoundId}");
-                        
-                        try
-                        {
-                            var result = await aiService.EvaluateDebateAsync(dto.DebateRoundId);
-
-                            if (result != null)
-                            {
-                                Console.WriteLine($"✅ Evaluation complete - PRO: {result.ProScore}, CON: {result.ConScore}");
-                                
-                                var debateAfterEval = await scopedContext.DebateRounds.FindAsync(dto.DebateRoundId);
-                                if (debateAfterEval != null)
-                                {
-                                    debateAfterEval.Status = DebateStatus.Evaluated;
-                                    await scopedContext.SaveChangesAsync();
-                                    Console.WriteLine($"✅ Debate {dto.DebateRoundId} status changed to Evaluated");
-                                }
-                            }
-                            else
-                            {
-                                Console.WriteLine($"❌ Evaluation returned null for debate {dto.DebateRoundId}");
-                            }
-                        }
-                        catch (Exception evalEx)
-                        {
-                            Console.WriteLine($"❌ Evaluation exception for debate {dto.DebateRoundId}: {evalEx.Message}");
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"❌ Auto-evaluation failed: {ex.Message}");
-            }
-        });
+            debate.MarkAwaitingEvaluation();
+            await _context.SaveChangesAsync();
+            _evaluationQueue.Enqueue(debate.Id);
+        }
 
         var user = await _context.Users.FindAsync(dto.UserId);
 
@@ -167,9 +108,9 @@ public class ArgumentService : IArgumentService
         };
     }
 
-    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId, DebateDbContext? context = null)
+    private async Task<bool> CheckAllMembersSubmittedAsync(int debateId)
     {
-        var dbContext = context ?? _context;
+        var dbContext = _context;
 
         var teams = await dbContext.Teams
             .Include(t => t.Members)
@@ -240,24 +181,9 @@ public class ArgumentService : IArgumentService
         if (teamMember == null)
             throw new InvalidOperationException("You are not part of this debate");
 
-        var oldWordCount = CountWords(argument.Content);
-        var newWordCount = CountWords(dto.Content);
-        var wordCountDifference = newWordCount - oldWordCount;
-
-        if (newWordCount > teamMember.WordsAllocated)
-            throw new InvalidOperationException(
-                $"Updated argument exceeds your word limit. Used: {newWordCount}, Limit: {teamMember.WordsAllocated}");
-
-        var team = teamMember.Team;
-        var newTeamTotal = team.TotalWordsUsed + wordCountDifference;
-
-        if (newTeamTotal > team.WordLimit)
-            throw new InvalidOperationException(
-                $"Updated argument exceeds team word limit. Would use: {newTeamTotal}, Limit: {team.WordLimit}");
-
+        // Validates both budgets before changing anything (throws DomainException if exceeded).
+        teamMember.ReplaceWords(CountWords(argument.Content), CountWords(dto.Content));
         argument.Content = dto.Content;
-        teamMember.WordsUsed += wordCountDifference;
-        team.TotalWordsUsed += wordCountDifference;
 
         await _context.SaveChangesAsync();
 
@@ -297,15 +223,7 @@ public class ArgumentService : IArgumentService
                 tm.UserId == userId &&
                 tm.Team.DebateRoundId == argument.DebateRoundId);
 
-        if (teamMember != null)
-        {
-            var wordCount = CountWords(argument.Content);
-            teamMember.WordsUsed -= wordCount;
-            teamMember.Team.TotalWordsUsed -= wordCount;
-
-            if (teamMember.WordsUsed < 0) teamMember.WordsUsed = 0;
-            if (teamMember.Team.TotalWordsUsed < 0) teamMember.Team.TotalWordsUsed = 0;
-        }
+        teamMember?.RefundWords(CountWords(argument.Content));
 
         _context.Arguments.Remove(argument);
         await _context.SaveChangesAsync();

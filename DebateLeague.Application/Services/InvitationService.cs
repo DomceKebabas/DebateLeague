@@ -1,23 +1,29 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
 
 public class InvitationService : IInvitationService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private readonly IGroupService _groupService;
     private const int EXPIRATION_DAYS = 7;
-    private static readonly Random _random = new Random();
+    private readonly ICurrentUser _currentUser;
+    private readonly TimeProvider _time;
 
-    public InvitationService(DebateDbContext context, IGroupService groupService)
+    public InvitationService(IAppDbContext context, IGroupService groupService, ICurrentUser currentUser, TimeProvider time)
     {
         _context = context;
         _groupService = groupService;
+        _currentUser = currentUser;
+        _time = time;
     }
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
     
     public async Task<InvitationReadDto?> CreateInvitationAsync(int groupId, string createdById)
     {
@@ -35,8 +41,8 @@ public class InvitationService : IInvitationService
             GroupId = groupId,
             Code = code,
             CreatedById = createdById,
-            CreatedAt = DateTime.UtcNow,
-            ExpiresAt = DateTime.UtcNow.AddDays(EXPIRATION_DAYS)
+            CreatedAt = Now,
+            ExpiresAt = Now.AddDays(EXPIRATION_DAYS)
         };
         
         await _context.Invitations.AddAsync(invitation);
@@ -47,6 +53,16 @@ public class InvitationService : IInvitationService
 
     public async Task<List<InvitationReadDto>> GetGroupInvitationsAsync(int groupId)
     {
+       // Invitation codes are credentials: only the group's owner may list them.
+       var ownerId = await _context.Groups
+           .Where(g => g.Id == groupId)
+           .Select(g => g.OwnerId)
+           .FirstOrDefaultAsync();
+       if (ownerId == null)
+           throw new NotFoundException("Group not found");
+       if (ownerId != _currentUser.UserId)
+           throw new ForbiddenException("Only the group owner can see its invitations.");
+
        var invitations = await _context.Invitations
            .Include(i => i.Group)
            .Include(i => i.CreatedBy)
@@ -65,6 +81,27 @@ public class InvitationService : IInvitationService
        return dtos;
     }
 
+    public async Task<List<InvitationReadDto>> GetMyInvitationsAsync(string userId)
+    {
+        var now = Now;
+        var invitations = await _context.Invitations
+            .Include(i => i.Group)
+            .Include(i => i.CreatedBy)
+            .Where(i => i.InvitedUserId == userId && !i.IsUsed && i.ExpiresAt > now)
+            .OrderByDescending(i => i.CreatedAt)
+            .ToListAsync();
+
+        var dtos = new List<InvitationReadDto>();
+        foreach (var invitation in invitations)
+        {
+            var dto = await GetInvitationDtoAsync(invitation);
+            if (dto != null)
+                dtos.Add(dto);
+        }
+
+        return dtos;
+    }
+
     public async Task<bool> AcceptInvitationAsync(string code, string userId)
     {
         var invitation = await _context.Invitations
@@ -74,11 +111,15 @@ public class InvitationService : IInvitationService
         if (invitation == null)
             return false;
         
-        if (DateTime.UtcNow > invitation.ExpiresAt)
+        if (Now > invitation.ExpiresAt)
             return false;
         
         if (invitation.IsUsed)
             return false;
+
+        // An invite-by-username belongs to that user alone.
+        if (invitation.InvitedUserId != null && invitation.InvitedUserId != userId)
+            throw new ForbiddenException("This invitation was issued to another user.");
         
         var success = await _groupService.JoinGroupAsync(invitation.GroupId, userId);
 
@@ -86,7 +127,7 @@ public class InvitationService : IInvitationService
             return false;
         
         invitation.IsUsed = true;
-        invitation.UsedAt = DateTime.UtcNow;
+        invitation.UsedAt = Now;
         invitation.UsedById = userId;
         
         await _context.SaveChangesAsync();
@@ -124,8 +165,30 @@ public class InvitationService : IInvitationService
         if (user == null)
             return false;
 
-        // Add directly to group
-        return await _groupService.JoinGroupAsync(groupId, user.Id);
+        var alreadyMember = await _context.GroupMembers
+            .AnyAsync(m => m.GroupId == groupId && m.UserId == user.Id);
+        if (alreadyMember)
+            return false;
+
+        // Decision D7: the user is not added directly. They get a pending invitation to accept.
+        // Inviting the same user twice just keeps the existing pending invitation.
+        var now = Now;
+        var pending = await _context.Invitations.AnyAsync(i =>
+            i.GroupId == groupId && i.InvitedUserId == user.Id && !i.IsUsed && i.ExpiresAt > now);
+        if (pending)
+            return true;
+
+        _context.Invitations.Add(new Invitation
+        {
+            GroupId = groupId,
+            Code = GenerateInviteCode(),
+            CreatedById = invitedById,
+            InvitedUserId = user.Id,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(EXPIRATION_DAYS)
+        });
+        await _context.SaveChangesAsync();
+        return true;
     }
     
     private async Task<InvitationReadDto?> GetInvitationDtoAsync(Invitation invitation)
@@ -146,19 +209,14 @@ public class InvitationService : IInvitationService
             CreatedAt = invitation.CreatedAt,
             ExpiresAt = invitation.ExpiresAt,
             IsUsed = invitation.IsUsed,
-            IsExpired = DateTime.UtcNow > invitation.ExpiresAt
+            IsExpired = Now > invitation.ExpiresAt
         };
     }
     
-    private string GenerateInviteCode()
+    private static string GenerateInviteCode()
     {
+        // 12 characters from a cryptographic RNG (36^12 is about 4.7 x 10^18): codes are credentials.
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-        // Use 12 characters instead of 8 to reduce collision risk
-        // 36^12 = 4.7 x 10^18 possible combinations
-        lock (_random)
-        {
-            return new string(Enumerable.Repeat(chars, 12)
-                .Select(s => s[_random.Next(s.Length)]).ToArray());
-        }
+        return new string(System.Security.Cryptography.RandomNumberGenerator.GetItems<char>(chars, 12));
     }
 }

@@ -1,10 +1,7 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Message;
-using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Entities;
-using Microsoft.EntityFrameworkCore;
 
-namespace DebateLeague.Application.Services;
+namespace DebateLeague.Application.Interfaces;
 
 public interface IMessageService
 {

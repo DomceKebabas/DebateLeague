@@ -1,5 +1,5 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.Interfaces;
+﻿using DebateLeague.Application.Interfaces;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,9 +10,11 @@ namespace DebateLeague.API.Controllers;
 public class TurnController : ControllerBase
 {
     private readonly ITurnService _turnService;
+    private readonly ICurrentUser _currentUser;
 
-    public TurnController(ITurnService turnService)
+    public TurnController(ITurnService turnService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _turnService = turnService;
     }
 
@@ -60,7 +62,7 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> IsMyTurn(int debateId)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
@@ -72,8 +74,16 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CompleteTurn(int turnId)
     {
-        var success = await _turnService.CompleteTurnAsync(turnId);
-        
+        bool success;
+        try
+        {
+            success = await _turnService.CompleteTurnAsync(turnId);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+
         if(!success)
             return BadRequest(new { message = "Failed to complete turn"});
 
@@ -84,8 +94,16 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> SkipTurn(int turnId)
     {
-        var success = await _turnService.SkipTurnAsync(turnId);
-        
+        bool success;
+        try
+        {
+            success = await _turnService.SkipTurnAsync(turnId);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+
         if (!success)
             return BadRequest(new { message = "Failed to skip turn"});
 

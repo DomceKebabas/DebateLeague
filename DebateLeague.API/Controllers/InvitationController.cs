@@ -1,7 +1,6 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Invitation;
+﻿using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,9 +11,11 @@ namespace DebateLeague.API.Controllers;
 public class InvitationController : ControllerBase
 {
     private readonly IInvitationService _invitationService;
+    private readonly ICurrentUser _currentUser;
 
-    public InvitationController(IInvitationService invitationService)
+    public InvitationController(IInvitationService invitationService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _invitationService = invitationService;
     }
 
@@ -22,7 +23,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CreateInvitation([FromBody] InvitationCreateDto dto)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
         
@@ -38,19 +39,49 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetGroupInvitations(int groupId)
     {
-        var invitation = await _invitationService.GetGroupInvitationsAsync(groupId);
-        return Ok(invitation);
+        try
+        {
+            var invitations = await _invitationService.GetGroupInvitationsAsync(groupId);
+            return Ok(invitations);
+        }
+        catch (NotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("mine")]
+    [Authorize]
+    public async Task<IActionResult> GetMyInvitations()
+    {
+        var userId = _currentUser.UserId;
+        if (string.IsNullOrEmpty(userId))
+            return Unauthorized();
+
+        return Ok(await _invitationService.GetMyInvitationsAsync(userId));
     }
 
     [HttpPost("{code}/accept")]
     [Authorize]
     public async Task<IActionResult> AcceptInvitation(string code)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
         
-        var success = await _invitationService.AcceptInvitationAsync(code, userId);
+        bool success;
+        try
+        {
+            success = await _invitationService.AcceptInvitationAsync(code, userId);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
         
         if (!success)
             return BadRequest(new { message = " Failed to accept invitation. Check if invitation is legit." });
@@ -62,7 +93,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> RevokeInvitation(string code)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
@@ -78,7 +109,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> InviteByUsername([FromBody] InviteUserRequest request)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 

@@ -1,10 +1,8 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Message;
-using DebateLeague.Application.Services;
+﻿using DebateLeague.Application.DTOs.Message;
+using DebateLeague.Application.Interfaces;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
-using DebateLeague.API.Hubs;
 
 namespace DebateLeague.API.Controllers;
 
@@ -13,40 +11,71 @@ namespace DebateLeague.API.Controllers;
 public class MessageController : ControllerBase
 {
     private readonly IMessageService _messageService;
-    private readonly IHubContext<DebateHub> _hubContext;
+    private readonly IDebateNotifier _notifier;
+    private readonly ICurrentUser _currentUser;
 
-    public MessageController(IMessageService messageService, IHubContext<DebateHub> hubContext)
+    public MessageController(IMessageService messageService, IDebateNotifier notifier, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _messageService = messageService;
-        _hubContext = hubContext;
+        _notifier = notifier;
     }
+
+    private IActionResult ErrorFor(DomainException ex) => ex switch
+    {
+        NotFoundException => NotFound(new { message = ex.Message }),
+        ForbiddenException => StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message }),
+        ConflictException => Conflict(new { message = ex.Message }),
+        _ => BadRequest(new { message = ex.Message })
+    };
 
     [HttpGet("group/{groupId}")]
     [Authorize]
     public async Task<IActionResult> GetGroupMessages(int groupId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
     {
-        var messages = await _messageService.GetGroupMessagesAsync(groupId, skip, take);
-        return Ok(messages);
+        try
+        {
+            var messages = await _messageService.GetGroupMessagesAsync(groupId, skip, take);
+            return Ok(messages);
+        }
+        catch (DomainException ex)
+        {
+            return ErrorFor(ex);
+        }
     }
 
     [HttpGet("debate/{debateRoundId}")]
     [Authorize]
     public async Task<IActionResult> GetDebateMessages(int debateRoundId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
     {
-        var messages = await _messageService.GetDebateMessagesAsync(debateRoundId, skip, take);
-        return Ok(messages);
+        try
+        {
+            var messages = await _messageService.GetDebateMessagesAsync(debateRoundId, skip, take);
+            return Ok(messages);
+        }
+        catch (DomainException ex)
+        {
+            return ErrorFor(ex);
+        }
     }
 
     [HttpGet("{id}")]
     [Authorize]
     public async Task<IActionResult> GetMessageById(int id)
     {
-        var message = await _messageService.GetMessageByIdAsync(id);
-        
-        if (message == null)
-            return NotFound(new { message = "Message not found" });
+        try
+        {
+            var message = await _messageService.GetMessageByIdAsync(id);
 
-        return Ok(message);
+            if (message == null)
+                return NotFound(new { message = "Message not found" });
+
+            return Ok(message);
+        }
+        catch (DomainException ex)
+        {
+            return ErrorFor(ex);
+        }
     }
 
     [HttpPost]
@@ -58,7 +87,7 @@ public class MessageController : ControllerBase
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var userId = _currentUser.UserId;
             if (string.IsNullOrEmpty(userId))
                 return Unauthorized(new { message = "Invalid token" });
 
@@ -72,8 +101,7 @@ public class MessageController : ControllerBase
             // Broadcast message to SignalR group
             try
             {
-                await _hubContext.Clients.Group(dto.GroupId.ToString())
-                    .SendAsync("ReceiveMessage", message);
+                await _notifier.MessageCreatedAsync(dto.GroupId, message);
                 Console.WriteLine($"Message broadcast to group {dto.GroupId}: {message.Content}");
             }
             catch (Exception ex)
@@ -82,6 +110,10 @@ public class MessageController : ControllerBase
             }
 
             return CreatedAtAction(nameof(GetMessageById), new { id = message.Id }, message);
+        }
+        catch (DomainException ex)
+        {
+            return ErrorFor(ex);
         }
         catch (Exception ex)
         {
@@ -95,7 +127,7 @@ public class MessageController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteMessage(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 

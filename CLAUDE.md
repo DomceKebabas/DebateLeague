@@ -15,40 +15,56 @@ There is **no Java** in this repo. It is .NET + React.
 | Layer | Tech | Version |
 |---|---|---|
 | Backend | ASP.NET Core Web API + SignalR | **.NET 9** (`net9.0`, built with SDK 9.0.321) |
-| ORM / DB | EF Core + SQLite (`debate.db`) | EF Core 9.0.10, `dotnet-ef` 9.0.10 (local tool) |
+| ORM / DB | EF Core + SQLite (`debate.db`); PostgreSQL planned for Phase 5 | EF Core 9.0.10, `dotnet-ef` 9.0.10 (local tool) |
 | Auth | JWT bearer (HS512), BCrypt password hashing | JwtBearer 9.0.10, BCrypt.Net-Next 4.0.3 |
-| AI | `OpenAI` .NET SDK, model `gpt-5-nano` | OpenAI 2.7.0 |
+| AI | `OpenAI` .NET SDK, model from `OpenAI:Model` (default `gpt-5-nano`) | OpenAI 2.7.0 |
 | API docs | Swashbuckle (Development only, `/swagger`) | 6.5.0 |
-| Tests | xUnit, Moq, EF InMemory | xunit 2.9.2 |
+| Tests | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, Moq | xunit 2.9.2 |
 | Frontend | React (Create React App), axios, `@microsoft/signalr`, Tailwind | React 19.2, react-scripts 5.0.1, Node 24 / npm 11 tested |
-
-Hangfire 1.8.21 is referenced in Infrastructure but **never used**.
 
 ## Architecture
 
+Dependency rule: `Domain ← Application ← Infrastructure ← API`. Application never references Infrastructure or API.
+
 ```
-DebateLeague.Domain          Entities + enums only. No dependencies.
-DebateLeague.Application     DbContext, migrations, DTOs, service interfaces AND implementations,
-                             background evaluation service. This holds nearly all the logic.
-DebateLeague.Infrastructure  Empty stub classes (repositories, email, OpenAI, scheduler). Not used.
-DebateLeague.API             Program.cs (composition root), controllers, SignalR hub.
-DebateLeague.Tests           One placeholder test. References every project.
-debate-league-frontend/      CRA SPA. Screen switching through state in App.js (no router).
+DebateLeague.Domain          Entities with rules (state machine, word budgets, stats), enums, domain exceptions.
+                             No dependencies.
+DebateLeague.Application     Use-case services, DTOs, and ports (interfaces): IAppDbContext, IDebateScorer,
+                             IDebateNotifier, IEvaluationQueue, ICurrentUser, IPasswordHasher, ITokenService.
+                             Depends only on EF Core (for LINQ) and DI/logging abstractions.
+DebateLeague.Infrastructure  DebateDbContext + migrations (Persistence/), OpenAI and mock scorers (AI/),
+                             JWT + BCrypt (Auth/), the evaluation worker (BackgroundJobs/), options (Options/).
+DebateLeague.API             Program.cs (composition only), controllers, SignalR hub + SignalRDebateNotifier,
+                             HttpContextCurrentUser.
+DebateLeague.Tests           Domain, Application, AI-parsing, migration and API integration tests.
+debate-league-frontend/      CRA SPA. Screen switching through state in App.js (no router yet).
 ```
 
-- It is "Clean Architecture" in name only. `DebateDbContext` lives in **Application**, and services use it directly (no repositories).
-- Everything is wired in `DebateLeague.API/Program.cs`. All services are scoped. `DebateEvaluationBackgroundService` is a hosted service that runs every 5 minutes and evaluates `Active` debates whose `EndDate` has passed.
-- REST routes are `api/[controller]`, e.g. `/api/Debate`, `/api/Team`, `/api/Turn`, `/api/Argument`, `/api/AI`, `/api/Group`, `/api/Invitation`, `/api/Message`, `/api/Leaderboard`, `/api/Auth`.
-- The SignalR hub is at `/chathub`. The JWT is passed as the `?access_token=` query string. Server → client events: `ReceiveMessage`, `DebateEvaluated`, `UserJoinedGroup`, and others.
-- JSON uses camelCase, and enums are serialized as **strings** (`JsonStringEnumConverter`).
-- CORS allows only `http://localhost:3000`.
-- The game flow the frontend actually uses: `POST /Debate` → `POST /Debate/{id}/vote` → `POST /Team/debate/{id}/create-teams` → `POST /Turn/debate/{id}/initialize` → `POST /Argument` (completes the turn and advances to the next one). Once everyone has submitted, a fire-and-forget `Task.Run` in `ArgumentService` calls `AIService.EvaluateDebateAsync` and the hub broadcasts `DebateEvaluated`.
+- **Data access (D1):** services take `IAppDbContext` (Application) and use EF LINQ on its `DbSet`s. `DebateDbContext` (Infrastructure) implements it. There are no repositories.
+- **Domain rules (D2):** rules live in entities, and their state is changed only through methods:
+  - `DebateRound.Status` changes only via `Create`, `MarkAwaitingEvaluation`, `CompleteEvaluation`, `Close`, or the legacy `OverrideStatusByOwner`.
+  - Word usage changes via `TeamMember.SpendWords`/`ReplaceWords`/`RefundWords`.
+  - Player counters change via `User.RecordDebate`/`ResetStats`.
+- **DI:** `AddApplication()` (`Application/DependencyInjection.cs`) and `AddInfrastructure(config)` (`Infrastructure/DependencyInjection.cs`). `Program.cs` adds only the API concerns: auth, SignalR, CORS, Swagger, the notifier and `ICurrentUser`.
+- **Evaluation pipeline (D3–D5).** This is the only place debates get scored:
+  1. When everyone has argued, `ArgumentService` sets the debate to `AwaitingEvaluation` and signals `IEvaluationQueue`. Expired `Active` debates are queued by the worker.
+  2. `DebateEvaluationWorker` wakes on that signal, or every `Evaluation:PollIntervalSeconds` (default 30), and calls `DebateEvaluationService.TryEvaluateAsync` once per debate, each in its own scope.
+  3. `TryEvaluateAsync` claims the debate with one conditional `UPDATE` (`AwaitingEvaluation` → `Evaluating`, exactly one winner). It then scores via `IDebateScorer` and saves the `AIResult`, the `IndividualEvaluation` rows and the player stats in **one `SaveChanges`**, sets `Evaluated`, and pushes `DebateEvaluated`. If it fails, the debate goes back to `AwaitingEvaluation`.
+  4. Unique indexes on `AIResults(DebateRoundId)` and `IndividualEvaluations(DebateRoundId, UserId)` backstop this.
+  5. `PlayerStats` (`Application/Services/Scoring`) is the single owner of the stat math.
+- **Debate status** (stored as an int; only append values): `Upcoming=0, Active=1, Closed=2, Evaluated=3, AwaitingEvaluation=4, Evaluating=5`.
+- **REST routes** are `api/[controller]`, e.g. `/api/Debate`, `/api/Team`, `/api/Turn`, `/api/Argument`, `/api/AI`, `/api/Group`, `/api/Invitation`, `/api/Message`, `/api/Leaderboard`, `/api/Auth`.
+- **SignalR:** the hub is at `/chathub`, with the JWT passed as `?access_token=`. Server → client events: `ReceiveMessage`, `DebateEvaluated`, `UserJoinedGroup`, and others.
+- **JSON** uses camelCase, and enums are serialized as **strings** (`JsonStringEnumConverter`).
+- **CORS** allows only `http://localhost:3000`.
+- **The game flow the frontend uses:** `POST /Debate` → `POST /Debate/{id}/vote` → `POST /Team/debate/{id}/create-teams` → `POST /Turn/debate/{id}/initialize` → `POST /Argument` (completes the turn; the last one queues evaluation). The frontend then waits for `DebateEvaluated`, or polls until the status is `Evaluated`.
+- **Rules since Phase 3:** one argument per player per debate (D8). The server sets the author and the side (`isPro`) of an argument; the request body's `isPro`, `isAI` and `userId` are ignored. Only the group owner creates teams (403 for anyone else), and only while the debate is `Active`. Joining a group needs an invitation: `POST /Invitation/invite-user` creates a pending invitation (D7) that the invited user finds with `GET /Invitation/mine` and accepts with `POST /Invitation/{code}/accept`. `POST /Group/{id}/join` and `PUT /Team/member/{id}/words` no longer exist. Group chat (`/Message/*`) is members-only, and page 0 is the newest messages.
 
 ## Configuration (required before running)
 
 `DebateLeague.API/appsettings.json` is committed and holds **non-secret settings only**: logging, `JWT:Issuer`/`Audience`, `FeatureFlags`, and `OpenAI:Model`. **Never put secrets in it**, because `.gitignore` explicitly un-ignores it.
 
-The two secrets are bound to typed options (`Application/Options/JwtOptions.cs`, `OpenAIOptions.cs`) and validated at startup with `ValidateOnStart`:
+The two secrets are bound to typed options (`Infrastructure/Options/JwtOptions.cs`, `OpenAIOptions.cs`) and validated at startup with `ValidateOnStart`:
 
 | Secret | Required | Local dev | Production |
 |---|---|---|---|
@@ -57,8 +73,9 @@ The two secrets are bound to typed options (`Application/Options/JwtOptions.cs`,
 
 - Run `user-secrets` from `DebateLeague.API/`. The project has a `UserSecretsId`, and secrets are stored in your user profile, outside the repo. They are only loaded when `ASPNETCORE_ENVIRONMENT=Development`.
 - Generate a key with: `python -c "import secrets; print(secrets.token_urlsafe(64))"`
-- If a secret is missing or invalid, the app **fails at startup** with an `OptionsValidationException` that says what to set.
-- With `EnableAIEvaluation=false`, evaluation uses deterministic **mock** scores. Use this for local development and tests.
+- If a secret is missing or invalid, the app **fails at startup** with an `OptionsValidationException` that says what to set. This also happens when the content root has no `appsettings.json`, because `JWT:Issuer` is then missing: run the API from `DebateLeague.API/`, or set `ASPNETCORE_CONTENTROOT`.
+- `Evaluation:PollIntervalSeconds` (default 30) sets how often the worker polls.
+- With `EnableAIEvaluation=false`, evaluation uses `MockDebateScorer`: PRO 650, CON 550, and per-user scores from a stable hash. It's fully deterministic; use it for local development and tests.
 - Secret scanning: `.github/workflows/secret-scan.yml` runs gitleaks on full history. To run it locally as well: `pip install pre-commit && pre-commit install`.
 - Frontend: `REACT_APP_API_URL` (default `http://localhost:5024/api`) and `REACT_APP_HUB_URL` (default `http://localhost:5024/chathub`).
 
@@ -70,78 +87,85 @@ The .NET SDK may not be on PATH on this machine. A user-local SDK is installed a
 ```bash
 # Backend: from the repo root
 dotnet restore DebateLeague.sln
-dotnet build DebateLeague.sln            # expect 0 errors, ~9 nullable/async warnings
-dotnet test DebateLeague.sln             # integration tests, about 10 s; see "Tests" below
+dotnet build DebateLeague.sln            # expect 0 errors, 2 warnings (CS1998, CS8625)
+dotnet test DebateLeague.sln             # 111 tests, about 15 s; see "Tests" below
 RUN_KNOWN_BUGS=1 dotnet test DebateLeague.sln --filter "FullyQualifiedName~KnownBugTests"   # should FAIL until fixed
 
 # Database: migrations are NOT applied on startup. Run from DebateLeague.API/ so both commands use the same debate.db
 cd DebateLeague.API
 dotnet tool restore
-dotnet ef database update --project ../DebateLeague.Application --startup-project .
+dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .
 dotnet run                               # http://localhost:5024 ("http" profile), Swagger at /swagger
 
-# New migration (always in Application)
-dotnet ef migrations add <Name> --project ../DebateLeague.Application --startup-project .
+# New migration (always in Infrastructure/Persistence/Migrations)
+dotnet ef migrations add <Name> --project ../DebateLeague.Infrastructure --startup-project . --output-dir Persistence/Migrations
+
+# Repair leaderboard counters from the stored evaluations (run once after upgrading a pre-Phase-2 database)
+dotnet run -- recompute-stats
 
 # Frontend
 cd debate-league-frontend
 npm ci
 npm start                                # http://localhost:3000
 npm run build
-CI=true npm test -- --watchAll=false     # currently FAILS, see below
+CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test; Phase 6)
 ```
 
 ## Tests
 
-The tests are in `DebateLeague.Tests/IntegrationTests/`.
+| Folder | What | Notes |
+|---|---|---|
+| `DomainTests/` | Entity rules: the debate state machine, word budgets | Plain unit tests |
+| `ApplicationTests/` | `PlayerStats` math | Plain unit tests |
+| `AIEvaluationTests/` | Response parser (fences, clamping, malformed output) and mock scorer determinism | Never calls OpenAI |
+| `IntegrationTests/` | The real API in-process | Details below |
 
-- `Infrastructure/DebateLeagueApiFactory.cs` boots the real API with `WebApplicationFactory<Program>`.
-  - It uses a temp-file SQLite DB, with the schema created by the real migrations.
-  - AI is mocked, test JWT settings are supplied, and the 5-minute background evaluator is removed.
+- `Infrastructure/DebateLeagueApiFactory.cs` runs the API with `WebApplicationFactory<Program>`:
+  - It uses a temp-file SQLite DB. The schema comes from the real migrations, run by a hosted service registered *first*, so the worker never sees a missing schema.
+  - AI is mocked and test JWT settings are supplied.
+  - The real `DebateEvaluationWorker` runs, polling every second.
   - Use `QueryDbAsync` to assert on database state.
-- `Infrastructure/ApiDriver.cs` holds typed helpers that drive the API the way the frontend does: `RegisterAsync`, `CreateGroupAsync`, `SetUpTwoPlayerDebateAsync`, `PlayTwoPlayerDebateAsync`, `WaitForStatusAsync`, and others. Reuse them in new tests.
-- `AuthTests` and `GameFlowTests` are characterization tests that pin current working behavior. They must stay green.
-- `KnownBugTests` assert the *correct* behavior for confirmed bugs, and are marked `[KnownBugFact("…", "Phase N")]`. They are skipped by default, and `RUN_KNOWN_BUGS=1` runs them (they fail today). **When you fix one of these bugs, change its attribute to `[Fact]`** so it guards against regressions.
-- Evaluation runs in a fire-and-forget `Task.Run`, so wait for it with `WaitForStatusAsync`, never with a fixed sleep.
+- `Infrastructure/ApiDriver.cs` holds typed helpers that drive the API the way the frontend does: `RegisterAsync`, `CreateGroupAsync`, `SetUpTwoPlayerDebateAsync`, `PlayTwoPlayerDebateAsync`, `WaitForStatusAsync`, and others. Reuse them.
+- What each integration class covers:
+  - `AuthTests` and `GameFlowTests` pin working behavior and must stay green.
+  - `EvaluationPipelineTests` covers exactly-once evaluation, concurrent claims, owner-only requests, expiry, crash recovery and the stats recompute.
+  - `MigrationTests` upgrades a database that already contains data.
+- `KnownBugTests` assert the *correct* behavior for confirmed bugs, and are marked `[KnownBugFact("…", "Phase N")]`. They are skipped by default; `RUN_KNOWN_BUGS=1` runs them, and they fail today. **When you fix one, change it to `[Fact]` and move it to the matching test class.**
+- Evaluation happens in the background worker, so wait with `WaitForStatusAsync`, never a fixed sleep.
 - CI (`.github/workflows/ci.yml`) runs the backend build and tests and the frontend build on every PR. `secret-scan.yml` runs gitleaks.
 
-## Known fragile areas (verified 2026-11-12 by running the app)
+## Known fragile areas (verified by running the app; updated after Phase 2)
 
 Read these before touching the related code. Don't "fix" them as a side effect of an unrelated change. Raise them instead.
 
-1. **Secrets in git history** (being fixed in Phase 0). Earlier commits of `DebateLeague.API/appsettings.json` contain a real-looking OpenAI key (`sk-…`) and the old JWT signing key. Both must be rotated, and history is being rewritten. Until that's done, the gitleaks CI job fails on purpose.
-2. **Double evaluation / double scoring.**
-   - `AIService.EvaluateDebateAsync` already calls `EvaluateIndividualsAsync`, and `AIController.EvaluateDebate` and `DebateEvaluationBackgroundService` call it *again*.
-   - Each per-argument `Task.Run` in `ArgumentService` can race with the others. In testing, a 2-player debate produced 2 `AIResults` and 4 `IndividualEvaluations`, and `User.TotalScore` was doubled.
-   - There is no idempotency or unique constraint on evaluations.
-3. **Inconsistent stats.** Only the background-service path calls `LeaderboardService.UpdateUserStatsAfterDebateAsync`, which handles wins, losses and `TotalDebates` and adds `TotalScore` *again*. The normal "all submitted" path never updates W/L/TotalDebates.
-4. **`TurnService.AdvanceToNextTurnAsync` reads `lastTurn.TeamMember.Team` without `.Include`.** It only works through `POST /Argument` because the EF change tracker already holds the Team. `POST /api/Turn/{id}/complete` and `/skip` return **500 NullReferenceException**.
-5. **Service exceptions become 500s.** `ArgumentService` throws `InvalidOperationException` (for example "not your turn"), and `TeamController.DeclineLeadership` doesn't catch its exception. There is no exception middleware, and in Development the stack trace is returned to the client.
-6. **Authorization gaps.**
+1. **Secrets in git history.** History was rewritten in Phase 0. The 22 old GitHub PR refs still point at the old commits until GitHub Support purges them (see the roadmap's owner actions).
+2. **Turn engine (fixed in Phase 3, read before changing it).** `TurnService` owns the turn rules: only the holder or the group owner may complete or skip; a first skip sends a player to the back of their team's line, a second skip forfeits; an expired turn counts as a skip (the worker does it via `SkipExpiredTurnsAsync`, and `IsUsersTurnAsync` is false once a turn has expired); when nobody is eligible any more the debate is queued for evaluation, or closed if nobody argued. `ArgumentService` still completes the turn after an argument.
+3. **Service exceptions become 500s.** Services throw `InvalidOperationException` or `DomainException` (for example "not your turn" or a word limit), and there is no exception handler yet. In Development the stack trace is returned to the client. The controllers' `try/catch` blocks are kept until the Phase 4 handler replaces them.
+4. **Authorization gaps** (Phase 4; Phase 3 closed turns, team creation, `/Group/{id}/join`, invitation listing and group chat):
    - Any user can create a debate in any group.
-   - Any user can complete or skip anyone's turn, or set any member's word usage.
-   - `POST /Group/{id}/join` lets anyone join any group, which bypasses invitations.
    - `GET /Group/{id}`, `/members`, `/Debate/*` and `/Argument/{id}` are anonymous.
-   - Invitation codes are listable by any authenticated user.
    - Hub methods (`SendMessageToGroup`, `JoinGroup`, `BroadcastDebateResults`) don't check membership.
-7. **No input validation.** `UserCreateDto` has no attributes, so registering with an empty username, email and password succeeds.
-8. **Status lifecycle.** Nothing moves a debate from `Upcoming` to `Active`. Status is set only at creation time or by `PUT /Debate/{id}`.
-9. **Hard-coded values.** SQLite connection `Data Source=debate.db`, relative to the working directory, appears in both `Program.cs` and `DebateDbContextFactory`. The CORS origin and the AI model name are also hard-coded.
-10. **Migrations.** `20251117000000_AddDebateRoundIdToMessages.cs` has no `.Designer.cs`/`[Migration]` attribute, so EF ignores it. `SyncDatabaseSchema` covers it because SQLite rebuilds the table. A fresh `database update` works, but don't hand-write migrations like this again.
-11. **Legacy vulnerable packages.**
-    - `Microsoft.AspNetCore.SignalR` 1.2.0 and `SignalR.Core` 1.1.0 are ASP.NET Core 2.x packages; SignalR is already in the shared framework. They pull in vulnerable `Microsoft.AspNetCore.Http.Connections` 1.2.0 and `Newtonsoft.Json` 11.0.2.
-    - `SQLitePCLRaw.lib.e_sqlite3` 2.1.10 is also flagged.
-    - Check with `dotnet list DebateLeague.sln package --vulnerable --include-transitive`.
-12. **Frontend.**
-    - `App.test.js` is the CRA boilerplate ("learn react") and fails on the axios ESM import.
-    - Three Tailwind versions are installed at once: the v2 compat alias as `tailwindcss`, v3 via react-scripts, and v4 `@tailwindcss/postcss`. Because the config uses v3 `content` instead of v2 `purge`, about 320 kB of gzipped CSS ships.
-    - The JWT is kept in `sessionStorage`, so the session is per-tab.
-13. **Leftovers.**
-    - Empty classes and interfaces: `INotificationService`, `IScoreService`, `CreateGroupDto`, `DebateDto`, `UserDto`, and all of Infrastructure.
-    - `ITokenService` is in namespace `DebateApp.Interfaces`, and `IMessageService`/`MessageService` are in the wrong or global namespace.
-    - `DebateEvaluationBackgroundService` sits in the Application project but declares namespace `DebateLeague.API.Services`.
-    - `DebateLeague.API.http` still targets `/weatherforecast`.
-    - Logging is `Console.WriteLine` with emojis rather than `ILogger`.
+5. **No input validation.** Registering with an empty username, email and password succeeds (Phase 4).
+6. **Status lifecycle (fixed in Phase 3).** The worker moves `Upcoming` debates to `Active` when their start date arrives. `PUT /Debate/{id}` ignores the `status` field (it stays in the DTO for compatibility), changes only topic and dates, and returns 409 once the debate is over. Status changes only through the `DebateRound` methods.
+7. **Evaluation edge cases** (Phase 4):
+   - If OpenAI fails, `OpenAIDebateScorer` silently falls back to mock scores.
+   - A debate whose evaluation keeps throwing is retried every poll forever; there's no attempt limit yet.
+   - Crash recovery (`RecoverInterruptedAsync`) assumes a single instance (D15).
+8. **Hard-coded values.** The SQLite connection `Data Source=debate.db` (relative to the working directory) is in `Infrastructure/DependencyInjection.cs` and `DebateDbContextFactory`. The CORS origin is also hard-coded.
+9. **Legacy vulnerable packages** (Phase 4):
+   - `Microsoft.AspNetCore.SignalR` 1.2.0 in the API project (SignalR is already in the shared framework) pulls in a vulnerable `Http.Connections` 1.2.0 and `Newtonsoft.Json` 11.0.2.
+   - `SQLitePCLRaw.lib.e_sqlite3` 2.1.10 is also flagged.
+   - Check with `dotnet list DebateLeague.sln package --vulnerable --include-transitive`.
+10. **Frontend** (Phase 6):
+    - `App.test.js` is CRA boilerplate and fails.
+    - Three Tailwind versions are installed at once, so about 320 kB of gzipped CSS ships.
+    - The JWT is kept in `sessionStorage`.
+11. **Line endings.** The repo mixes CRLF and LF files, and `core.autocrlf=true`. Git Bash `sed -i` silently converts CRLF to LF, which turns a 3-line change into a whole-file diff.
+    - Edit existing files with the Edit tool, or with Python reading and writing **bytes**.
+    - Check `git diff --cached --numstat` before committing.
+12. **Leftovers.**
+    - Logging is still `Console.WriteLine` with emojis in most services. `MessageController` logs message contents (Phase 4).
+    - `DebateLeague.API.http` targets `/weatherforecast`.
     - Some comments are in Lithuanian ("PATAISYTA" = "fixed").
 
 ## Rules
@@ -162,9 +186,14 @@ Read these before touching the related code. Don't "fix" them as a side effect o
   - public service interfaces in `Application/Interfaces`
 
   The React frontend depends on all of these.
-- **Never change the database schema without asking.** This covers entities and `OnModelCreating`. If a change is approved, add a proper EF migration in `DebateLeague.Application` with `dotnet ef migrations add`, and never edit an applied migration.
+- **Never change the database schema without asking.** This covers entities and `DebateDbContext.OnModelCreating`.
+  - If a change is approved, add a proper EF migration in `DebateLeague.Infrastructure/Persistence/Migrations` with `dotnet ef migrations add`.
+  - Never edit an applied migration.
+  - If new constraints could conflict with existing data, clean that data in the migration first (see `UniqueEvaluationPerDebate`).
+- **Respect the layering.** Application must not reference Infrastructure, API, ASP.NET Core, SignalR, OpenAI or a database provider. Add a port (interface) in `Application/Interfaces` instead.
+- **Only the worker evaluates.** Never call `TryEvaluateAsync` from request code, and never mutate `User` stat counters outside `PlayerStats` and `UserStatsService`.
 - **Run tests after every change.** Run `dotnet build DebateLeague.sln && dotnet test DebateLeague.sln` for backend changes, plus `npm run build` (and `npm test` once it is fixed) for frontend changes. Report failures honestly, with their output.
-- Add a test with every fix. For API behavior, add an integration test using `ApiDriver`. The `DebateLeague.Tests` folders `ApplicationTests/`, `ControllerTests/` and `AIEvaluationTests/` are declared but empty, ready for unit tests with Moq.
+- **Add a test with every fix.** For API behavior, add an integration test using `ApiDriver`. For rules inside entities or `PlayerStats`, add a unit test.
 - **Never commit secrets** (`appsettings*.json` with keys, `.env`, `debate.db`). Never call the real OpenAI API in tests. Keep `EnableAIEvaluation=false`.
 - Keep changes small and scoped. Fix the item from the fragile list you were asked to fix, not everything nearby.
 - Don't add new NuGet or npm dependencies, or bump framework versions, without asking.

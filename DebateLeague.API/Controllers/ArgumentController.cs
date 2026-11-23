@@ -1,5 +1,4 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.Argument;
+﻿using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,9 +10,11 @@ namespace DebateLeague.API.Controllers;
 public class ArgumentController : ControllerBase
 {
     private readonly IArgumentService _argumentService;
+    private readonly ICurrentUser _currentUser;
 
-    public ArgumentController(IArgumentService argumentService)
+    public ArgumentController(IArgumentService argumentService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _argumentService = argumentService;
     }
 
@@ -24,7 +25,7 @@ public class ArgumentController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -56,7 +57,7 @@ public class ArgumentController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -72,7 +73,7 @@ public class ArgumentController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteArgument(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 

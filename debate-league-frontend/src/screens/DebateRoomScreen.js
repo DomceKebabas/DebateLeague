@@ -64,7 +64,7 @@ const DebateRoomScreen = ({ groupId, onBack, onViewLeaderboard }) => {
 
       console.log(`📊 Debate ${activeDebate.id} status: "${activeDebate.status}"`);
 
-      if (activeDebate.status === 'Evaluated' || activeDebate.status === 2) {
+      if (activeDebate.status === 'Evaluated') {
         console.log('✅ Debate is evaluated, showing results');
         setShowResults(true);
         setAllMembersSubmitted(false);
@@ -440,7 +440,10 @@ useEffect(() => {
               <h1 className="text-3xl font-bold text-gray-800 mb-3">{debate.topic}</h1>
               <div className="flex flex-wrap gap-4 text-sm text-gray-600">
                 <span className="bg-gray-100 px-3 py-1 rounded">
-                  Status: <span className="font-semibold">{debate.status}</span>
+                  Status:{' '}
+                  <span className="font-semibold">
+                    {['AwaitingEvaluation', 'Evaluating'].includes(debate.status) ? 'Evaluating…' : debate.status}
+                  </span>
                 </span>
                 <span className="bg-gray-100 px-3 py-1 rounded">
                   Ends: {formatDateTime(debate.endDate)}

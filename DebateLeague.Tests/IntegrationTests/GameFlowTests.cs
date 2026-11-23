@@ -201,6 +201,26 @@ public class GameFlowTests : IClassFixture<DebateLeagueApiFactory>
         Assert.Contains(active!, d => d.GetProperty("id").GetInt32() == debate.Id);
     }
 
+    // Formerly KnownBugTests.VotesEndpoint_DoesNotExposePasswordHashOrEmail (fixed in Phase 2).
+    [Fact]
+    public async Task VotesEndpoint_ReturnsVoterAndSide_WithoutPasswordHashOrEmail()
+    {
+        var owner = await _api.RegisterAsync("owner");
+        var group = await _api.CreateGroupAsync(owner);
+        var debate = await _api.CreateActiveDebateAsync(owner, group.Id);
+        await _api.VoteAsync(owner, debate.Id, isPro: true);
+
+        var body = await owner.Client.GetStringAsync($"/api/Debate/{debate.Id}/votes");
+
+        Assert.DoesNotContain("passwordHash", body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(owner.Email, body, StringComparison.OrdinalIgnoreCase);
+        // The frontend reads userId and isPro (DebateRoomScreen "You voted: PRO").
+        var vote = Assert.Single(JsonSerializer.Deserialize<List<JsonElement>>(body)!);
+        Assert.Equal(owner.Id, vote.GetProperty("userId").GetString());
+        Assert.True(vote.GetProperty("isPro").GetBoolean());
+        Assert.Equal(owner.Username, vote.GetProperty("username").GetString());
+    }
+
     private static async Task<bool> IsMyTurnAsync(TestUser user, int debateId)
     {
         var json = await user.Client.GetFromJsonAsync<JsonElement>($"/api/Turn/debate/{debateId}/is-my-turn", ApiDriver.Json);

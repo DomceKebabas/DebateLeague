@@ -1,4 +1,4 @@
-﻿using DebateLeague.Application.Data;
+﻿
 using DebateLeague.Application.DTOs.Group;
 using DebateLeague.Application.DTOs.GroupMember;
 using DebateLeague.Application.Interfaces;
@@ -9,9 +9,9 @@ namespace DebateLeague.Application.Services;
 
 public class GroupService : IGroupService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
 
-    public GroupService(DebateDbContext context)
+    public GroupService(IAppDbContext context)
     {
         _context = context;
     }

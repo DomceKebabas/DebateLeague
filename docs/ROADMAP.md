@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-12
+- Last updated: 2026-11-23
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -19,14 +19,14 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 | Phase | What | Status | Branch / PR |
 |---|---|---|---|
-| 0 | Secret leak remediation | ✅ Code done. ⏳ Owner actions pending (see below) | `phase0/secrets-config` (PR to open) |
-| 1 | Safety net: integration tests and CI | ✅ Done | `phase1/safety-net` (stacked on phase 0; PR to open) |
-| 2 | Architecture | ⏭ Next. Needs ⚖️ decisions first | — |
-| 3 | Domain debt | Not started | — |
+| 0 | Secret leak remediation | ✅ Code merged. ⏳ Owner actions pending (see below) | PR #23 (merged) |
+| 1 | Safety net: integration tests and CI | ✅ Merged | PR #24 (merged) |
+| 2 | Architecture | ✅ Done. PR to open and merge | `phase2/architecture` |
+| 3 | Domain debt | ✅ Done (stacked on `phase2/architecture`). PR to open and merge | `phase3/domain-debt` |
 | 4 | Technical debt and security | Not started | — |
 | 5 | PostgreSQL | Not started | — |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
-| 7 | Testing (continuous) | Started (Phase 1 suite) | — |
+| 7 | Testing (continuous) | In progress: 111 tests (domain, application, AI parsing, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
 
@@ -37,12 +37,16 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 - [ ] Turn on secret scanning and push protection: GitHub → Settings → Code security.
 - [ ] Re-clone any other copies of the repo, because their history was rewritten.
 - [ ] Delete `C:\Users\Domce\DebateLeague-backup-2026-11-12\` once GitHub confirms the purge. It contains the old keys.
-- [ ] Open and merge the PRs, `phase0/secrets-config` first, then `phase1/safety-net`. Check that the CI and secret-scan workflows are green (the repo is private, so they couldn't be checked from the session).
+- [x] Merge the Phase 0 and Phase 1 PRs (#23, #24).
+- [ ] Open and merge the PR for `phase2/architecture`. Check that the CI and secret-scan workflows are green (the repo is private, so they can't be checked from a session without the `gh` CLI).
+- [ ] After merging Phase 2, upgrade your local `debate.db` once, from `DebateLeague.API/`: `dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .`, then `dotnet run -- recompute-stats`. This removes old duplicate evaluations and repairs double-counted scores.
 - [ ] For local runs, set a dev JWT key from `DebateLeague.API/`: `dotnet user-secrets set "JWT:SigningKey" "<64+ chars>"`.
 
 ### Next up
 
-Phase 2. Before writing any code, present decisions D1–D5 below to the owner.
+Phase 4 (technical debt and security), on a new branch `phase4/security` stacked on `phase3/domain-debt` until Phase 2 and 3 are merged.
+
+**Before coding, consult the owner on D9, D10 and D11** (below). Phase 4 also closes the 4 remaining `[KnownBugFact]` tests: `OutOfTurnArgument_*`, `CreateDebate_*`, `GroupMembers_*` and `Register_WithEmptyCredentials_*`.
 
 ## Decision log
 
@@ -55,6 +59,14 @@ Phase 2. Before writing any code, present decisions D1–D5 below to the owner.
 | A5 | Local secrets | `dotnet user-secrets` in dev, environment variables in prod, validated with `ValidateOnStart` | 2026-11-12 (done) |
 | A6 | Integration test database | Temp-file SQLite per test class, built by the real migrations. Testcontainers Postgres after Phase 5 | 2026-11-12 (done) |
 | A7 | Known bugs in tests | `[KnownBugFact]` asserts the correct behavior, skipped unless `RUN_KNOWN_BUGS=1`, and becomes `[Fact]` once fixed | 2026-11-12 (done) |
+| D1 | Data access | `IAppDbContext` in Application, implemented by `DebateDbContext` in Infrastructure. Services keep their EF LINQ queries. No repositories | 2026-11-12 |
+| D2 | Domain model | A gradual rich model: entity methods enforce invariants, and setters become private as each area is touched. Not a full DDD rewrite | 2026-11-12 |
+| D3 | Evaluation runner | One in-process `DebateEvaluationWorker`, woken by a `Channel` plus polling. It claims a debate atomically (`AwaitingEvaluation` → `Evaluating`) and writes everything in one `SaveChanges`. No Hangfire, no broker | 2026-11-12 |
+| D4 | Debate statuses | Append `AwaitingEvaluation = 4` and `Evaluating = 5`; the existing values 0–3 are unchanged. A failed evaluation returns the debate to `AwaitingEvaluation` | 2026-11-12 |
+| D5 | Player stats | Keep the counters on `User`, updated exactly once inside the evaluation transaction. Add a recompute command to repair old double-counted data | 2026-11-12 |
+| D7 | Invite-by-username | A pending invitation the invited user accepts (`Invitation.InvitedUserId`, `GET /Invitation/mine`). The user is no longer added directly | 2026-11-23 |
+| D8 | Arguments per debate | One per player per debate, kept. Chosen for short, quick games; multi-round debates are a possible later feature | 2026-11-23 (owner: "whatever makes the game more fun") |
+| D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
 
@@ -62,14 +74,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D1 | 2 | How does Application access data? | An `IAppDbContext` interface in Application, implemented by `DebateDbContext` in Infrastructure. No generic repositories. |
-| D2 | 2 | How rich should the domain model be? | Gradual: entity methods enforce invariants (status state machine, word budget, turn and leadership rules), and setters are made private step by step. Not a full DDD rewrite. |
-| D3 | 2 | How should evaluation run? | A single in-process `DebateEvaluationWorker` (hosted service, woken by a `Channel<int>`, plus polling) that claims a debate atomically by status transition and writes everything in one transaction. Alternatives are Hangfire or an external queue; Hangfire is referenced today but unused. |
-| D4 | 2 | New `DebateStatus` values (`AwaitingEvaluation`, `Evaluating`)? **[API change] [Schema]** | Yes, so evaluation becomes explicit and idempotent. |
-| D5 | 2 | How to derive user stats? | Update the counters exactly once inside the evaluation transaction, and add an admin recompute command. The alternative is computing the leaderboard from evaluations on read, with no counters. |
-| D6 | 2 | Remove unused domain pieces (`Question`, `DebateRound.Result`/`WinnerId`, `Stance`)? | Remove them unless they're planned features. |
-| D7 | 3 | Invite-by-username: add the user directly (current) or create a pending invitation? | A pending invitation the user accepts. |
-| D8 | 3 | One argument per user per debate (current) or one per turn? | Keep one per debate and document it. |
 | D9 | 4 | Auth tokens | A 1-hour access token plus a rotating refresh token in an httpOnly cookie. **[API change] [Schema]** |
 | D10 | 4 | Error response format | RFC 7807 ProblemDetails, keeping a `message` field for the transition. **[API change]** |
 | D11 | 4 | Validation | DataAnnotations (no new dependency), or FluentValidation. |
@@ -85,7 +89,7 @@ These are listed in the order they come up. The recommendation is a starting poi
 ### Phase 0: secret leak (✅ code done)
 
 What was done:
-- Typed `JwtOptions` and `OpenAIOptions` (`DebateLeague.Application/Options/`) with `ValidateOnStart`. The app fails at startup without a 64-character or longer JWT key, or without an OpenAI key when AI is enabled.
+- Typed `JwtOptions` and `OpenAIOptions` (now in `DebateLeague.Infrastructure/Options/`) with `ValidateOnStart`. The app fails at startup without a 64-character or longer JWT key, or without an OpenAI key when AI is enabled.
 - `appsettings.json` was recommitted with non-secret settings only, and `UserSecretsId` was added.
 - `secret-scan.yml` (gitleaks over full history) and `.pre-commit-config.yaml` were added.
 - History was rewritten (86 commits), and `main` was force-pushed (`9ed70c2` → `3464a45`). A fresh clone was verified clean.
@@ -100,34 +104,70 @@ What remains is the owner actions listed above.
 - 10 `KnownBugTests` are verified to fail when enabled.
 - `.github/workflows/ci.yml` builds and tests the backend with coverage, and builds the frontend (with `CI=false` until Phase 6).
 
-### Phase 2: architecture (size L), after decisions D1–D6
+### Phase 2: architecture (✅ done)
 
-Target dependency rule: `Domain ← Application ← Infrastructure ← API`.
+Branch `phase2/architecture`, in 5 commits (one per step).
 
-1. **Domain:** entity methods for invariants (`DebateRound` state machine, `Team.ConsumeWords`, turn and leadership rules, `Invitation.Accept`), plus domain exceptions (`DomainException`, `NotFoundException`, `ForbiddenException`, `ConflictException`).
-2. **Application:** use cases only.
-   - Add `IAppDbContext` and inject `TimeProvider`.
-   - Split `AIService` into `IDebateEvaluationService` (orchestration) and `IDebateScorer` (with `OpenAIDebateScorer` and `MockDebateScorer`), plus a prompt and parser class.
-   - Rename `IDebateHubContext` to `IDebateNotifier`, with all notifications going through it.
-   - Delete the empty stubs: `INotificationService`, `IScoreService`, their implementations, and `CreateGroupDto`/`DebateDto`/`UserDto`.
-   - Fix namespaces: `ITokenService` (`DebateApp.Interfaces`), `IMessageService`/`MessageService` (global), and `DebateEvaluationBackgroundService` (`DebateLeague.API.Services`).
-   - Add an `AddApplication()` DI extension.
-3. **Infrastructure:**
-   - Move `DebateDbContext`, the factory, the migrations, and new `IEntityTypeConfiguration<T>` classes here.
-   - Move the OpenAI scorer, `TokenService`, `IPasswordHasher` and the workers here.
-   - Delete the stub classes and the Hangfire package.
-   - Add an `AddInfrastructure(IConfiguration)` DI extension.
-4. **API:** thin controllers with an `ICurrentUser` service. `Program.cs` does composition only. `DebateHubContextAdapter` becomes the `IDebateNotifier` implementation.
-5. **Evaluation pipeline** (D3/D4):
-   - The final argument moves the debate to `AwaitingEvaluation`.
-   - A single worker claims it atomically, then scores and writes the `AIResult`, the `IndividualEvaluation` rows and the user stats in one transaction, and notifies.
-   - Add unique indexes on `AIResults(DebateRoundId)` and `IndividualEvaluations(DebateRoundId, UserId)` **[Schema]**.
-   - Expired debates go through the same path. `POST /AI/evaluate/{id}` becomes owner-only and only enqueues work **[API change]**.
-   - Add a concurrency test: two simultaneous final submissions produce exactly one evaluation.
-6. **Scoring** (D5): a single owner of the stat math, updated exactly once, plus a recompute command.
-   - Fixes `KnownBugTests`: `Evaluation_TriggeredAgain_*` and `Evaluation_UpdatesWinsLossesAndDebateCount`.
+What was done:
+1. **Layering (D1):**
+   - `DebateDbContext`, its factory and all migrations moved to `Infrastructure/Persistence`. Migration IDs are unchanged.
+   - Application talks to the database through `IAppDbContext`.
+   - `TokenService`, BCrypt (`IPasswordHasher`), OpenAI and the worker live in Infrastructure.
+   - The `AddApplication()`/`AddInfrastructure()` DI extensions were added, and `Program.cs` does composition only.
+   - Application now depends only on EF Core and the DI/logging abstractions.
+   - The empty stubs, the orphan migration and Hangfire were deleted, and the stray namespaces fixed.
+2. **Domain (D2, D4, D6):**
+   - Domain exceptions were added.
+   - `DebateStatus` gained `AwaitingEvaluation = 4` and `Evaluating = 5`.
+   - `DebateRound` is now a state machine with a private `Status` setter.
+   - Word budgets moved into `TeamMember`, and the user counters into `User.RecordDebate`.
+   - `Question`, `Stance` and `Result`/`WinnerId` were removed (migration `RemoveUnusedDebateFields`).
+3. **Evaluation pipeline (D3, D5):**
+   - `DebateEvaluationService` is the single, atomic, idempotent evaluation path, and `DebateEvaluationWorker` replaces the Task.Run and the 5-minute timer.
+   - `IDebateScorer` has two implementations, `OpenAIDebateScorer` and a deterministic `MockDebateScorer`, with a clamping parser.
+   - `PlayerStats` is the single place the stat math lives. `dotnet run -- recompute-stats` repairs old data.
+   - Unique indexes were added, with duplicate cleanup in the migration (`UniqueEvaluationPerDebate`).
+   - `IDebateNotifier` carries all realtime pushes.
+   - **[API change]** `POST /AI/evaluate/{id}` is owner-only and returns 202, 403, 404 or 409.
+4. **API:** `ICurrentUser` replaces 25 copies of the claim parsing.
+   - **[API change], done early from Phase 4:** `GET /Debate/{id}/votes` returns `VoteReadDto`, so password hashes and emails no longer leak.
+   - Frontend: the two new statuses show as "Evaluating…", and the stale `status === 2` check is gone.
+5. **Tests:** 71 total (64 pass, 7 skipped known bugs, all verified to fail).
+   - 3 known bugs are now fixed and are regular tests.
+   - New: `EvaluationPipelineTests` (concurrent claims, owner-only requests, expiry, crash recovery, recompute), `MigrationTests` (an upgrade with duplicate data), and unit tests for the state machine, the word budgets, `PlayerStats`, the parser and the mock scorer.
+   - Verified against the real server: one debate produced 1 result and 2 evaluations, each score counted once, and W/L updated. Before, the same flow produced 2 results, 4 evaluations, doubled scores and no W/L.
 
-### Phase 3: domain debt (size M)
+Deviations from the plan (on purpose):
+- No `IEntityTypeConfiguration<T>` classes. The model configuration is still 6 small blocks in `OnModelCreating`; it can be split when Phase 5 touches the mapping.
+- The controllers' `try/catch` blocks stay until Phase 4's exception handler. Removing them now would change status codes.
+- Turn, leadership and `Invitation.Accept` rules move into entities in Phase 3, when those areas are touched (D2: "as each area is touched").
+- The concurrency test fires 8 simultaneous claims at one queued debate. Turn order makes two truly simultaneous final submissions impossible.
+
+Carried over:
+- **Phase 3:** the legacy `DebateRound.OverrideStatusByOwner` (for `PUT /Debate`) and `TeamMember.OverrideWordsUsed` (for `PUT /Team/member/{id}/words`) are to be removed together with those endpoints.
+- **Phase 4:** `OpenAIDebateScorer` silently falls back to mock scores on failure, and there's no limit on evaluation retries.
+
+### Phase 3: domain debt (✅ done)
+
+Branch `phase3/domain-debt`, in 5 commits plus the docs/frontend commit. 111 tests (107 pass, 4 known bugs skipped, all verified to fail).
+
+What was done:
+1. **Turn engine:** `TurnService` includes the team, and only the turn holder or the group owner can complete or skip (403 otherwise). A first skip puts the player at the back of their team's line; a second skip forfeits. The worker skips expired turns (`SkipExpiredTurnsAsync`), and an expired turn no longer accepts an argument. When nobody is eligible, the debate is queued for evaluation, or closed if nobody argued. Fixes `CompleteTurn_*` and `SkipTurn_*`.
+2. **Lifecycle:** the worker activates `Upcoming` debates (`ActivateStartedDebatesAsync`). `OverrideStatusByOwner` is gone, and `PUT /Debate/{id}` ignores `status`, validates the date order (400), refuses edits once the debate is over (409), and treats dates without a kind as UTC. **[API change]**
+3. **Arguments (D8):** the server sets the author and `IsPro`; `isPro`, `isAI` and `userId` in the request body are ignored. **[API change]**
+4. **Teams:** only the group owner can create teams (403, 404 for an unknown debate), and only while the debate is `Active`. `DeclineLeadership` returns 400. `PUT /Team/member/{id}/words` and `OverrideWordsUsed` were removed. **[API change]**
+5. **Groups and invitations (D7):** invite-by-username creates a pending invitation (new column `Invitations.InvitedUserId`, migration `InvitationInvitedUser`) that only that user can accept. New endpoint `GET /Invitation/mine`. Listing a group's invitations is owner-only (403, 404). Codes come from `RandomNumberGenerator`. `POST /Group/{id}/join` was removed (fixes `JoinGroup_*`). **[API change] [Schema]**
+6. **Messages:** members only (403, 404), page 0 is the newest messages (returned oldest to newest), and `take` is clamped to 1–100.
+7. **Leaderboard:** the group leaderboard runs a fixed number of queries, and `top` is clamped to 1–100.
+8. **Frontend:** `GroupsScreen` shows pending invitations with an Accept button.
+
+Behavior changes the frontend should know about:
+- The "Create Teams" button now fails with an alert for non-owners ("Only the group owner can create teams."). A follow-up is to show it only to the owner (Phase 6).
+- Invitees must accept an invitation instead of being added at once.
+
+Carried over to Phase 4: service errors still reach the client through each controller's `try/catch` (an out-of-turn argument is still a 500 until the exception handler lands), and the hub methods still don't check membership.
+
+#### Original Phase 3 plan (for reference)
 
 - **Turns:**
   - Include `TeamMember.Team` in `AdvanceToNextTurnAsync`.

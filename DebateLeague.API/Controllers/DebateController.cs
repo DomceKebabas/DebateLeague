@@ -1,6 +1,6 @@
-﻿using System.Security.Claims;
-using DebateLeague.Application.DTOs.DebateRound;
+﻿using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,9 +11,11 @@ namespace DebateLeague.API.Controllers;
 public class DebateController : ControllerBase
 {
     private readonly IDebateService _debateService;
+    private readonly ICurrentUser _currentUser;
 
-    public DebateController(IDebateService debateService)
+    public DebateController(IDebateService debateService, ICurrentUser currentUser)
     {
+        _currentUser = currentUser;
         _debateService = debateService;
     }
 
@@ -42,7 +44,7 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -61,12 +63,24 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        var debate = await _debateService.UpdateDebateAsync(id, dto, userId);
-        
+        DebateRoundReadDto? debate;
+        try
+        {
+            debate = await _debateService.UpdateDebateAsync(id, dto, userId);
+        }
+        catch (ConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (DomainException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+
         if (debate == null)
             return NotFound(new { message = "Debate not found or you don't have permission" });
 
@@ -77,7 +91,7 @@ public class DebateController : ControllerBase
     [Authorize]
     public async Task<IActionResult> DeleteDebate(int id)
     {
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
@@ -96,7 +110,7 @@ public class DebateController : ControllerBase
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
-        var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var userId = _currentUser.UserId;
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 

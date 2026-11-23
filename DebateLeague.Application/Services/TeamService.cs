@@ -1,25 +1,39 @@
-﻿using DebateLeague.Application.Data;
+
 using DebateLeague.Application.DTOs.Team;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Enums;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
 
 public class TeamService : ITeamService
 {
-    private readonly DebateDbContext _context;
+    private readonly IAppDbContext _context;
     private const int TEAM_WORD_LIMIT = 1000;
     private const int DEFAULT_WORDS_PER_MEMBER = 300;
     private static readonly Random _random = new Random();
+    private readonly ICurrentUser _currentUser;
 
-    public TeamService(DebateDbContext context)
+    public TeamService(IAppDbContext context, ICurrentUser currentUser)
     {
         _context = context;
+        _currentUser = currentUser;
     }
     
     public async Task<List<TeamReadDto>> CreateTeamsFromVotesAsync(int debateId)
     {
+        // Only the group owner builds the teams (the frontend's "Create Teams" button calls this).
+        var owned = await _context.DebateRounds
+            .Where(d => d.Id == debateId)
+            .Select(d => new { d.Group.OwnerId })
+            .FirstOrDefaultAsync();
+        if (owned == null)
+            throw new NotFoundException("Debate not found");
+        if (_currentUser.UserId == null || owned.OwnerId != _currentUser.UserId)
+            throw new ForbiddenException("Only the group owner can create teams.");
+
         try
         {
             // Check if teams already exist
@@ -175,8 +189,7 @@ public class TeamService : ITeamService
         var teamMemberCount = currentLeader.Team.Members.Count;
         if (teamMemberCount == 1)
         {
-            Console.WriteLine($"Cannot decline - only 1 member in team {teamId}");
-            throw new InvalidOperationException("Cannot decline leadership when you are the only team member");
+            throw new DomainException("Cannot decline leadership when you are the only team member");
         }
     
         // Find next leader by turn order
@@ -199,37 +212,6 @@ public class TeamService : ITeamService
     
         Console.WriteLine($"Leadership transferred from {currentLeader.UserId} to {nextLeader.UserId} in team {teamId}");
     
-        return true;
-    }
-
-    public async Task<bool> UpdateWordUsageAsync(int teamMemberId, int wordsUsed)
-    {
-        var member = await _context.TeamMembers
-            .Include(m => m.Team)
-            .FirstOrDefaultAsync(m => m.Id == teamMemberId);
-
-        if (member == null)
-            return false;
-
-        // Check if within personal limit
-        if (wordsUsed > member.WordsAllocated)
-            return false;
-
-        // Calculate team total
-        var teamMembers = await _context.TeamMembers
-            .Where(m => m.TeamId == member.TeamId)
-            .ToListAsync();
-
-        var teamTotal = teamMembers.Where(m => m.Id != teamMemberId).Sum(m => m.WordsUsed) + wordsUsed;
-
-        // Check if within team limit
-        if (teamTotal > member.Team.WordLimit)
-            return false;
-
-        member.WordsUsed = wordsUsed;
-        member.Team.TotalWordsUsed = teamTotal;
-
-        await _context.SaveChangesAsync();
         return true;
     }
 
@@ -267,7 +249,11 @@ public class TeamService : ITeamService
     
         if (debate == null)
             return (false, "Debate not found");
-    
+
+        // Teams are built while voting is open, i.e. while the debate is Active.
+        if (debate.Status != DebateStatus.Active)
+            return (false, $"Teams can only be created while the debate is active (it is {debate.Status})");
+
         var totalMembers = debate.Group.GroupMembers.Count;
         var votes = await _context.Votes
             .Where(v => v.DebateRoundId == debateId)
