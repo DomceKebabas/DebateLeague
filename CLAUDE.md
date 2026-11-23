@@ -15,7 +15,7 @@ There is **no Java** in this repo. It is .NET + React.
 | Layer | Tech | Version |
 |---|---|---|
 | Backend | ASP.NET Core Web API + SignalR | **.NET 9** (`net9.0`, built with SDK 9.0.321) |
-| ORM / DB | EF Core + SQLite (`debate.db`); PostgreSQL planned for Phase 5 | EF Core 9.0.10, `dotnet-ef` 9.0.10 (local tool) |
+| ORM / DB | EF Core + PostgreSQL (Npgsql); local database in docker compose | EF Core 9.0.10, Npgsql 9.0.4, `dotnet-ef` 9.0.10 (local tool) |
 | Auth | JWT bearer (HS512), BCrypt password hashing | JwtBearer 9.0.10, BCrypt.Net-Next 4.0.3 |
 | AI | `OpenAI` .NET SDK, model from `OpenAI:Model` (default `gpt-5-nano`) | OpenAI 2.7.0 |
 | API docs | Swashbuckle (Development only, `/swagger`) | 6.5.0 |
@@ -70,6 +70,7 @@ The two secrets are bound to typed options (`Infrastructure/Options/JwtOptions.c
 |---|---|---|---|
 | `JWT:SigningKey` | always, at least 64 chars (HS512) | `dotnet user-secrets set "JWT:SigningKey" "<value>"` | env var `JWT__SigningKey` |
 | `OpenAI:ApiKey` | only if `FeatureFlags:EnableAIEvaluation=true` | `dotnet user-secrets set "OpenAI:ApiKey" "<value>"` | env var `OpenAI__ApiKey` |
+| `ConnectionStrings:Default` | always (PostgreSQL; the app throws at startup without it) | `docker compose up -d db`, then user-secrets with the string in `docker-compose.yml` | env var `ConnectionStrings__Default` |
 
 - Run `user-secrets` from `DebateLeague.API/`. The project has a `UserSecretsId`, and secrets are stored in your user profile, outside the repo. They are only loaded when `ASPNETCORE_ENVIRONMENT=Development`.
 - Generate a key with: `python -c "import secrets; print(secrets.token_urlsafe(64))"`
@@ -88,11 +89,14 @@ The .NET SDK may not be on PATH on this machine. A user-local SDK is installed a
 ```bash
 # Backend: from the repo root
 dotnet restore DebateLeague.sln
-dotnet build DebateLeague.sln            # expect 0 errors, 2 warnings (CS1998, CS8625)
-dotnet test DebateLeague.sln             # 164 tests, about 25 s; see "Tests" below
+dotnet build DebateLeague.sln            # expect 0 errors, 0 warnings (warnings are errors)
+dotnet test DebateLeague.sln             # 165 tests, about 40 s; needs Docker (PostgreSQL via Testcontainers); see "Tests" below
 
-# Database: migrations are NOT applied on startup. Run from DebateLeague.API/ so both commands use the same debate.db
+# Database: PostgreSQL in docker compose (host port 5433, so it does not clash with a local PostgreSQL)
+docker compose up -d db
+# Migrations are NOT applied on startup. Run from DebateLeague.API/
 cd DebateLeague.API
+dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev"
 dotnet tool restore
 dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .
 dotnet run                               # http://localhost:5024 ("http" profile), Swagger at /swagger
@@ -121,7 +125,7 @@ CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test
 | `IntegrationTests/` | The real API in-process | Details below |
 
 - `Infrastructure/DebateLeagueApiFactory.cs` runs the API with `WebApplicationFactory<Program>`:
-  - It uses a temp-file SQLite DB. The schema comes from the real migrations, run by a hosted service registered *first*, so the worker never sees a missing schema.
+  - It uses PostgreSQL: one container (Testcontainers, `postgres:17-alpine`) for the whole run and a fresh database per test class. Set `TEST_POSTGRES_CONNECTION` to use an existing server instead (for example a CI service container). The schema comes from the real migration, run by a hosted service registered *first*, so the worker never sees a missing schema.
   - AI is mocked and test JWT settings are supplied.
   - The real `DebateEvaluationWorker` runs, polling every second.
   - Use `QueryDbAsync` to assert on database state.
@@ -129,7 +133,7 @@ CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test
 - What each integration class covers:
   - `AuthTests` and `GameFlowTests` pin working behavior and must stay green.
   - `EvaluationPipelineTests` covers exactly-once evaluation, concurrent claims, owner-only requests, expiry, crash recovery and the stats recompute.
-  - `MigrationTests` upgrades a database that already contains data.
+  - `ConcurrencyTests` covers the `xmin` optimistic-concurrency tokens and their 409.
 - There are no open known-bug tests. When you confirm a bug, write a test that asserts the *correct* behavior and mark it `[KnownBugFact("…", "Phase N")]` (skipped by default; `RUN_KNOWN_BUGS=1` runs it and it fails). **When you fix it, change it to `[Fact]` and move it to the matching test class.**
 - Evaluation happens in the background worker, so wait with `WaitForStatusAsync`, never a fixed sleep.
 - CI (`.github/workflows/ci.yml`) runs the backend build and tests and the frontend build on every PR. `secret-scan.yml` runs gitleaks.
@@ -148,8 +152,8 @@ Read these before touching the related code. Don't "fix" them as a side effect o
    - `OpenAIDebateScorer` retries 3 times with a timeout and JSON mode, then throws; it never substitutes mock scores. Player text goes into escaped, tagged blocks (`EvaluationPrompts`).
    - The worker gives up on a debate after 5 failed evaluations (until the app restarts). A debate left in that state needs a look at the logs.
    - Crash recovery (`RecoverInterruptedAsync`) assumes a single instance (D15).
-8. **Hard-coded values.** The SQLite connection `Data Source=debate.db` (relative to the working directory) is in `Infrastructure/DependencyInjection.cs` and `DebateDbContextFactory` (Phase 5). CORS origins now come from configuration.
-9. **Packages and build (Phase 4).** NuGet versions live in `Directory.Packages.props` (central package management), and `Directory.Build.props` turns warnings into errors. The legacy `Microsoft.AspNetCore.SignalR` 1.2.0 package is gone. One advisory is **suppressed on purpose** (`NuGetAuditSuppress` in `Directory.Build.props`): `SQLitePCLRaw.lib.e_sqlite3` 2.1.10 (SQLite only runs locally and in tests). Upgrading it breaks the applied migration `SyncDatabaseSchema`, whose raw rebuild of `Messages` uses a column name that SQLite 3.50+ rejects; Phase 5's baseline reset removes both.
+8. **Database (Phase 5).** PostgreSQL only; the connection string comes from `ConnectionStrings:Default`. There is one baseline migration (`InitialCreate`); older SQLite databases (`debate.db`) are not upgraded, recreate them. `User`, `DebateRound`, `Team` and `TeamMember` carry an `xmin` concurrency token, so a conflicting save throws `DbUpdateConcurrencyException`, which the exception handler returns as 409. Message rows survive the deletion of their debate (`SET NULL`). `DateTime` values written to the database must be UTC. In production apply migrations from a bundle (`dotnet ef migrations bundle`) as a deployment step, never at app start.
+9. **Packages and build (Phase 4).** NuGet versions live in `Directory.Packages.props` (central package management), and `Directory.Build.props` turns warnings into errors. The legacy `Microsoft.AspNetCore.SignalR` 1.2.0 package is gone. SQLite is gone, so the `SQLitePCLRaw` advisory and its suppression are gone too. Check with `dotnet list DebateLeague.sln package --vulnerable --include-transitive`.
 10. **Frontend** (Phase 6):
     - `App.test.js` is CRA boilerplate and fails.
     - Three Tailwind versions are installed at once, so about 320 kB of gzipped CSS ships.

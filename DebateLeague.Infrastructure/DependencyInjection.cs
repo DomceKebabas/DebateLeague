@@ -33,8 +33,15 @@ public static class DependencyInjection
                 "Set it with 'dotnet user-secrets set \"OpenAI:ApiKey\" <value>' or the OpenAI__ApiKey environment variable.")
             .ValidateOnStart();
 
-        // Persistence. The connection string becomes configurable in Phase 5 (PostgreSQL).
-        services.AddDbContext<DebateDbContext>(options => options.UseSqlite("Data Source=debate.db"));
+        // Persistence (PostgreSQL, decision A3). The connection string holds the database password, so
+        // like the other secrets it comes from user-secrets (dev) or ConnectionStrings__Default (prod).
+        var connectionString = configuration.GetConnectionString("Default");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                "ConnectionStrings:Default is not configured. Start the database with 'docker compose up -d db' and set it with " +
+                "'dotnet user-secrets set \"ConnectionStrings:Default\" \"Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev\"' " +
+                "(or the ConnectionStrings__Default environment variable).");
+        services.AddDbContext<DebateDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<DebateDbContext>());
 
         // Auth helpers
