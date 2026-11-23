@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-25
+- Last updated: 2026-11-25 (end of the Phase 5 session; see "Session handoff" below)
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -21,10 +21,10 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 |---|---|---|---|
 | 0 | Secret leak remediation | ✅ Code merged. ⏳ Owner actions pending (see below) | PR #23 (merged) |
 | 1 | Safety net: integration tests and CI | ✅ Merged | PR #24 (merged) |
-| 2 | Architecture | ✅ Done. PR to open and merge | `phase2/architecture` |
-| 3 | Domain debt | ✅ Done (stacked on `phase2/architecture`). PR to open and merge | `phase3/domain-debt` |
-| 4 | Technical debt and security | ✅ Done (stacked on `phase3/domain-debt`). PR to open and merge | `phase4/security` |
-| 5 | PostgreSQL | ✅ Done (stacked on `phase4/security`). PR to open and merge | `phase5/postgres` |
+| 2 | Architecture | ✅ Merged (its commits came in with #25) | `phase2/architecture` |
+| 3 | Domain debt | ✅ Merged | PR #25 |
+| 4 | Technical debt and security | ✅ Merged (squashed) | PR #26 |
+| 5 | PostgreSQL | ✅ Done. **PR #27 open**, waiting for CI (first run of the Testcontainers tests) and the owner's merge | PR #27, `phase5/postgres` |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
@@ -38,15 +38,48 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 - [ ] Re-clone any other copies of the repo, because their history was rewritten.
 - [ ] Delete `C:\Users\Domce\DebateLeague-backup-2026-11-12\` once GitHub confirms the purge. It contains the old keys.
 - [x] Merge the Phase 0 and Phase 1 PRs (#23, #24).
-- [ ] Open and merge the PR for `phase2/architecture`. Check that the CI and secret-scan workflows are green (the repo is private, so they can't be checked from a session without the `gh` CLI).
-- [ ] After merging Phase 2, upgrade your local `debate.db` once, from `DebateLeague.API/`: `dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .`, then `dotnet run -- recompute-stats`. This removes old duplicate evaluations and repairs double-counted scores.
-- [ ] For local runs, set a dev JWT key from `DebateLeague.API/`: `dotnet user-secrets set "JWT:SigningKey" "<64+ chars>"`.
+- [x] Merge Phases 2, 3 and 4 (#25, #26).
+- [ ] Check CI on PR #27 (the Testcontainers tests run on GitHub's runners for the first time) and merge it.
+- [ ] Local setup after Phase 5 (SQLite is gone; old `debate.db` files are not upgraded and hold no data worth keeping). From the repo root: `docker compose up -d db` (PostgreSQL on host port 5433). From `DebateLeague.API/`: `dotnet user-secrets set "JWT:SigningKey" "<64+ chars>"`, then `dotnet user-secrets set "ConnectionStrings:Default" "Host=localhost;Port=5433;Database=debateleague;Username=debateleague;Password=debateleague_dev"`, then `dotnet ef database update --project ../DebateLeague.Infrastructure --startup-project .`, then `dotnet run`.
+- [ ] Optional: delete `debate.db` files left from the SQLite days. A PostgreSQL server is already running on this machine's port 5432 (not ours); compose uses 5433 to stay clear of it.
+- [ ] Try the app in a browser once: log in, wait for a token refresh (set `JWT:AccessTokenMinutes` to 1 to see it fast), play a debate with two accounts in two tabs, check pending invitations. Nobody has clicked through the frontend since Phase 3.
 
 ### Next up
 
-Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query), on a new branch `phase6/frontend` stacked on `phase5/postgres` until the earlier phases are merged.
+Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Start from `main` once #27 is merged (otherwise branch `phase6/frontend` off `phase5/postgres`).
 
-**Before coding, consult the owner on D13** (API types in the frontend) and on the Vite/TypeScript migration order. Phase 6 also covers the items the earlier phases left for the frontend: show "Create Teams" only to the owner, client-side password rule, and the two warnings from `exhaustive-deps`.
+**Before coding, ask the owner D13** (API types in the frontend: the recommendation is `openapi-typescript` generated from the backend's OpenAPI, which is a new dev dependency) and agree the migration order (suggested: Vite and TypeScript first with the same screens, then Tailwind v4, then React Router, then TanStack Query, then split `DebateRoomScreen.js`).
+
+Phase 6 also has to cover what the earlier phases left for the frontend:
+- Show "Create Teams" only to the group owner (non-owners now get a 403 alert).
+- Client-side password rule (8+ characters) and username rule (3 to 30), shown before submitting; the server's messages are in the `message` field of errors.
+- The new auth flow in `services/api.js`: access token in `sessionStorage`, refresh on a 401 through the `dl_rt_<userId>` cookie (the body of `/Auth/refresh` and `/Auth/logout` is `{ userId }`), `auth:token-refreshed` event so SignalR reconnects with the new token. The plan says to keep the token in memory instead; one account per tab must keep working (that is why the cookie is per user).
+- Pending invitations (`GET /Invitation/mine`, accept with `POST /Invitation/{code}/accept`) exist in `GroupsScreen.js` only; the router plan needs a `/join/:code` route.
+- The two `exhaustive-deps` warnings, the failing CRA boilerplate test, and the three Tailwind versions (see CLAUDE.md, fragile areas).
+- The SignalR hub only lets members join a group or debate room (`JoinGroup`, `JoinDebate` throw a `HubException` otherwise).
+
+After Phase 6 the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle` migration step, Dependabot, branch protection), then Phase 9 (release checklist). Phase 7 (testing) continues throughout; its frontend part (Vitest, MSW, Playwright) belongs with Phase 6.
+
+## Session handoff (read this when starting a new session)
+
+State at the end of the Phase 5 session (2026-11-25):
+- `main` has Phases 0 to 4. **PR #27 (`phase5/postgres`) is open** with the two Phase 5 commits on top of `main`. Nothing else is in flight. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
+- 165 tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s). `dotnet build` has 0 warnings and warnings are errors. The frontend builds with `npm run build` (use `CI=false` until Phase 6); its tests do not run.
+- Open decisions: only **D13** (Phase 6), D14 (hosting, Phase 8) and D15 (SignalR scale-out, Phase 8). A2 (production hosting) is also undecided.
+- Nothing has been run end to end in a browser since Phase 3; the frontend changes of Phases 3 and 4 (`GroupsScreen.js` invitations, `api.js` refresh, `AuthContext.js`) are only build-checked.
+
+How the previous sessions worked (keep doing this):
+- One branch per phase, `phaseN/<name>`; commit in steps; push the branch; open a PR with `gh`. The owner merges, and has been using squash merges, which is why a stacked branch needs `git rebase --onto origin/main <last-commit-already-in-main> <branch>` afterwards (then a `--force-with-lease` push, which needs the owner's OK).
+- Consult the owner before architectural decisions and log the answer in the decision log above. Commits end with the `Co-Authored-By` line the app asks for; PR bodies end with the "Generated with Claude Code" line.
+- `gh` is not on the Git Bash PATH. From PowerShell use `& "C:\Program Files\GitHub CLI\gh.exe"`. It is logged in as `DomceKebabas`. Its `pr view` prints a harmless "hint" to stderr that PowerShell reports as an error.
+- The .NET SDK is user-local: in Git Bash run `export DOTNET_ROOT="$USERPROFILE/.dotnet" PATH="$USERPROFILE/.dotnet:$PATH"`.
+- Git Bash heredocs that contain an apostrophe (for example "doesn't") can make the whole command fail to parse. Write such files with the Write tool, and put multi-line Python edit scripts in a file instead of a heredoc. Python edits must read and write bytes, or normalise CRLF and restore it, because the repo mixes CRLF and LF (see CLAUDE.md, fragile areas).
+- Never delete or overwrite `debate.db` or anything else you did not create; the environment blocks that. Port 5432 on this machine is used by another PostgreSQL, so everything uses 5433.
+- Do not call the real OpenAI API; `FeatureFlags:EnableAIEvaluation` stays false in tests.
+
+Where things are (details in CLAUDE.md):
+- Rules for turns: `TurnService`. Group and debate access rules: `Application/Services/GroupAccess.cs`. Errors: `API/Errors/ApiExceptionHandler.cs`. Sessions: `AuthController` and `RefreshTokenService`. Evaluation: `DebateEvaluationService` and `DebateEvaluationWorker` (the worker also activates upcoming debates and skips expired turns). Hub: `API/Hubs/DebateHub.cs`.
+- Test helpers: `Tests/IntegrationTests/Infrastructure/ApiDriver.cs` (drive the API like the frontend) and `DebateLeagueApiFactory.cs` (PostgreSQL via Testcontainers; `TEST_POSTGRES_CONNECTION` to use an existing server).
 
 ## Decision log
 
@@ -57,7 +90,7 @@ Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query), on a new bra
 | A3 | Production database | PostgreSQL. SQLite only for local and test, if at all | 2026-11-12 |
 | A4 | Frontend modernization | Vite + TypeScript + React Router + TanStack Query, single Tailwind v4 | 2026-11-12 |
 | A5 | Local secrets | `dotnet user-secrets` in dev, environment variables in prod, validated with `ValidateOnStart` | 2026-11-12 (done) |
-| A6 | Integration test database | Temp-file SQLite per test class, built by the real migrations. Testcontainers Postgres after Phase 5 | 2026-11-12 (done) |
+| A6 | Integration test database | Temp-file SQLite per test class, built by the real migrations. Testcontainers Postgres after Phase 5 | 2026-11-12. Done in Phase 5: Testcontainers PostgreSQL, one database per test class |
 | A7 | Known bugs in tests | `[KnownBugFact]` asserts the correct behavior, skipped unless `RUN_KNOWN_BUGS=1`, and becomes `[Fact]` once fixed | 2026-11-12 (done) |
 | D1 | Data access | `IAppDbContext` in Application, implemented by `DebateDbContext` in Infrastructure. Services keep their EF LINQ queries. No repositories | 2026-11-12 |
 | D2 | Domain model | A gradual rich model: entity methods enforce invariants, and setters become private as each area is touched. Not a full DDD rewrite | 2026-11-12 |
