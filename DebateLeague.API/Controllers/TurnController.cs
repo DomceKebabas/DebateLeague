@@ -1,4 +1,5 @@
 ﻿using DebateLeague.Application.Interfaces;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -73,8 +74,16 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CompleteTurn(int turnId)
     {
-        var success = await _turnService.CompleteTurnAsync(turnId);
-        
+        bool success;
+        try
+        {
+            success = await _turnService.CompleteTurnAsync(turnId);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+
         if(!success)
             return BadRequest(new { message = "Failed to complete turn"});
 
@@ -85,8 +94,16 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> SkipTurn(int turnId)
     {
-        var success = await _turnService.SkipTurnAsync(turnId);
-        
+        bool success;
+        try
+        {
+            success = await _turnService.SkipTurnAsync(turnId);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+
         if (!success)
             return BadRequest(new { message = "Failed to skip turn"});
 

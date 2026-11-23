@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using DebateLeague.Application.DTOs.Turn;
 using DebateLeague.Tests.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,33 +20,6 @@ public class KnownBugTests : IClassFixture<DebateLeagueApiFactory>
     {
         _factory = factory;
         _api = new ApiDriver(factory);
-    }
-
-    // ---------- Turn engine (Phase 3) ----------
-
-    [KnownBugFact("AdvanceToNextTurnAsync dereferences TeamMember.Team without .Include, so POST /api/Turn/{id}/complete returns 500",
-        "Phase 3")]
-    public async Task CompleteTurn_ByCurrentTurnHolder_AdvancesToNextPlayer()
-    {
-        var (pro, con, debate) = await _api.SetUpTwoPlayerDebateAsync();
-        var turn = await pro.Client.GetFromJsonAsync<TurnReadDto>($"/api/Turn/debate/{debate.Id}/current", ApiDriver.Json);
-
-        var response = await pro.Client.PostAsync($"/api/Turn/{turn!.Id}/complete", null);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var next = await pro.Client.GetFromJsonAsync<TurnReadDto>($"/api/Turn/debate/{debate.Id}/current", ApiDriver.Json);
-        Assert.Equal(con.Id, next!.UserId);
-    }
-
-    [KnownBugFact("Any authenticated user can complete or skip someone else's turn (no ownership check)", "Phase 3")]
-    public async Task SkipTurn_ByAnotherPlayer_IsForbidden()
-    {
-        var (pro, con, debate) = await _api.SetUpTwoPlayerDebateAsync();
-        var turn = await pro.Client.GetFromJsonAsync<TurnReadDto>($"/api/Turn/debate/{debate.Id}/current", ApiDriver.Json);
-
-        var response = await con.Client.PostAsync($"/api/Turn/{turn!.Id}/skip", null);
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     // ---------- Error handling and authorization (Phase 4) ----------
