@@ -4,6 +4,6 @@ namespace DebateLeague.Application.DTOs.Group;
 
 public class GroupUpdateDto
 {
-    [Required]
+    [Required, StringLength(100)]
     public string? Name { get; set; }
 }

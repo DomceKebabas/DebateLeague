@@ -19,6 +19,7 @@ public class DebateDbContext : DbContext, IAppDbContext
     public DbSet<Turn> Turns { get; set; }
     public DbSet<Invitation> Invitations { get; set; }
     public DbSet<IndividualEvaluation> IndividualEvaluations { get; set; }
+    public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     public DebateDbContext(DbContextOptions<DebateDbContext> options)
         : base(options) { }
@@ -31,6 +32,13 @@ public class DebateDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<User>()
             .HasIndex(u => u.Email)
             .IsUnique();
+
+        // Refresh tokens are looked up by the hash of the token the client presents
+        modelBuilder.Entity<RefreshToken>()
+            .HasIndex(t => t.TokenHash)
+            .IsUnique();
+        modelBuilder.Entity<RefreshToken>()
+            .HasIndex(t => t.UserId);
 
         // Looking up "my pending invitations" by invited user
         modelBuilder.Entity<Invitation>()

@@ -23,6 +23,7 @@ public interface IAppDbContext
     DbSet<Turn> Turns { get; }
     DbSet<Invitation> Invitations { get; }
     DbSet<IndividualEvaluation> IndividualEvaluations { get; }
+    DbSet<RefreshToken> RefreshTokens { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

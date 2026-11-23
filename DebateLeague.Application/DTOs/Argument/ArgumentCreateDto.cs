@@ -1,8 +1,13 @@
-﻿namespace DebateLeague.Application.DTOs.Argument;
+﻿using System.ComponentModel.DataAnnotations;
+
+namespace DebateLeague.Application.DTOs.Argument;
 
 public class ArgumentCreateDto
 {
+    [Range(1, int.MaxValue)]
     public int DebateRoundId { get; set; }
+
+    [Required, StringLength(10000)]
     public string Content { get; set; } = string.Empty;
 
     // The author is the authenticated caller and the side is the caller's team in this debate

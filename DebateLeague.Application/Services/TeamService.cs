@@ -5,6 +5,7 @@ using DebateLeague.Domain.Entities;
 using DebateLeague.Domain.Enums;
 using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -15,9 +16,11 @@ public class TeamService : ITeamService
     private const int DEFAULT_WORDS_PER_MEMBER = 300;
     private static readonly Random _random = new Random();
     private readonly ICurrentUser _currentUser;
+    private readonly ILogger<TeamService> _logger;
 
-    public TeamService(IAppDbContext context, ICurrentUser currentUser)
+    public TeamService(IAppDbContext context, ICurrentUser currentUser, ILogger<TeamService> logger)
     {
+        _logger = logger;
         _context = context;
         _currentUser = currentUser;
     }
@@ -47,7 +50,7 @@ public class TeamService : ITeamService
             // Validate team creation requirements
             var (canCreate, message) = await CanCreateTeamsAsync(debateId);
             if (!canCreate)
-                throw new InvalidOperationException(message);
+                throw new DomainException(message);
 
             // Get all votes for this debate
             var votes = await _context.Votes
@@ -56,7 +59,7 @@ public class TeamService : ITeamService
                 .ToListAsync();
 
             if (!votes.Any())
-                throw new InvalidOperationException("No votes found for this debate");
+                throw new DomainException("No votes found for this debate");
 
             // Separate PRO and CON voters
             var proVoters = votes.Where(v => v.IsPro).ToList();
@@ -83,10 +86,10 @@ public class TeamService : ITeamService
             await _context.SaveChangesAsync();
 
             // Add PRO members
-            await AddTeamMembersAsync(proTeam.Id, proVoters);
+            AddTeamMembers(proTeam.Id, proVoters);
 
             // Add CON members
-            await AddTeamMembersAsync(conTeam.Id, conVoters);
+            AddTeamMembers(conTeam.Id, conVoters);
 
             await _context.SaveChangesAsync();
 
@@ -96,7 +99,7 @@ public class TeamService : ITeamService
         {
             // Handle race condition: teams were created by another request
             // The unique constraint (DebateRoundId, IsPro) will cause this exception
-            Console.WriteLine($"Team creation race condition detected for debate {debateId}: {ex.Message}");
+            _logger.LogWarning(ex, "Team creation race detected for debate {DebateId}; returning the existing teams", debateId);
 
             // Return existing teams
             var existingTeams = await _context.Teams
@@ -107,12 +110,14 @@ public class TeamService : ITeamService
                 return await GetDebateTeamsAsync(debateId);
 
             // If still no teams, something else went wrong
-            throw new InvalidOperationException("Failed to create teams due to a database error", ex);
+            throw new DomainException("Failed to create teams due to a database error");
         }
     }
 
     public async Task<List<TeamReadDto>> GetDebateTeamsAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var teams = await _context.Teams
             .Include(t => t.Members)
             .ThenInclude(m => m.User)
@@ -142,6 +147,8 @@ public class TeamService : ITeamService
 
     public async Task<TeamReadDto?> GetUserTeamAsync(int debateId, string userId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var team = await _context.Teams
             .Include(t => t.Members)
             .ThenInclude(m => m.User)
@@ -181,7 +188,7 @@ public class TeamService : ITeamService
     
         if (currentLeader == null)
         {
-            Console.WriteLine($"User {userId} is not the leader of team {teamId}");
+            _logger.LogInformation("User {UserId} is not the leader of team {TeamId}", userId, teamId);
             return false;
         }
     
@@ -200,7 +207,7 @@ public class TeamService : ITeamService
     
         if (nextLeader == null)
         {
-            Console.WriteLine($"No next leader found for team {teamId}");
+            _logger.LogWarning("No next leader found for team {TeamId}", teamId);
             return false;
         }
     
@@ -210,12 +217,12 @@ public class TeamService : ITeamService
     
         await _context.SaveChangesAsync();
     
-        Console.WriteLine($"Leadership transferred from {currentLeader.UserId} to {nextLeader.UserId} in team {teamId}");
+        _logger.LogInformation("Leadership of team {TeamId} moved from {From} to {To}", teamId, currentLeader.UserId, nextLeader.UserId);
     
         return true;
     }
 
-    private async Task AddTeamMembersAsync(int teamId, List<Vote> voters)
+    private void AddTeamMembers(int teamId, List<Vote> voters)
     {
         if (!voters.Any()) return;
 

@@ -43,6 +43,8 @@ public class TurnService : ITurnService
 
     public async Task<TurnReadDto?> InitializeFirstTurnAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var existingTurn = await _context.Turns
             .FirstOrDefaultAsync(m => m.DebateRoundId == debateId);
 
@@ -56,13 +58,13 @@ public class TurnService : ITurnService
             .ToListAsync();
 
         if (teams.Count != 2)
-            throw new InvalidOperationException("There can only be 2 teams");
+            throw new DomainException("There can only be 2 teams");
 
         var proTeam = teams.First(t => t.IsPro);
         var firstMember = proTeam.Members.FirstOrDefault(m => m.IsLeader);
 
         if (firstMember == null)
-            throw new InvalidOperationException("Pro team must have a leader to start the debate");
+            throw new DomainException("Pro team must have a leader to start the debate");
 
         var now = Now;
         var firstTurn = new Turn
@@ -82,6 +84,8 @@ public class TurnService : ITurnService
 
     public async Task<TurnReadDto?> GetCurrentTurnAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var turn = await _context.Turns
             .Include(t => t.TeamMember)
             .ThenInclude(m => m.User)
@@ -98,6 +102,8 @@ public class TurnService : ITurnService
 
     public async Task<List<TurnReadDto>> GetTurnHistoryAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         var turns =  await _context.Turns
             .Include(t => t.TeamMember)
             .ThenInclude(m => m.User)

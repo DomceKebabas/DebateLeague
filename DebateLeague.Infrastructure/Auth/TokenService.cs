@@ -37,7 +37,7 @@ public class TokenService : ITokenService
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Expires = DateTime.UtcNow.AddDays(7),
+            Expires = DateTime.UtcNow.AddMinutes(_jwt.AccessTokenMinutes),
             SigningCredentials = creds,
             Issuer = _jwt.Issuer,
             Audience = _jwt.Audience

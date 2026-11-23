@@ -1,6 +1,5 @@
 ﻿using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,6 +19,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("active")]
+    [Authorize]
     public async Task<IActionResult> GetActiveDebates([FromQuery] int? groupId)
     {
         var debates = await _debateService.GetActiveDebatesAsync(groupId);
@@ -27,6 +27,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize]
     public async Task<IActionResult> GetDebateById(int id)
     {
         var debate = await _debateService.GetDebateByIdAsync(id);
@@ -67,19 +68,7 @@ public class DebateController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        DebateRoundReadDto? debate;
-        try
-        {
-            debate = await _debateService.UpdateDebateAsync(id, dto, userId);
-        }
-        catch (ConflictException ex)
-        {
-            return Conflict(new { message = ex.Message });
-        }
-        catch (DomainException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var debate = await _debateService.UpdateDebateAsync(id, dto, userId);
 
         if (debate == null)
             return NotFound(new { message = "Debate not found or you don't have permission" });
@@ -126,6 +115,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{debateId}/arguments")]
+    [Authorize]
     public async Task<IActionResult> GetDebateArguments(int debateId)
     {
         var arguments = await _debateService.GetDebateArgumentsAsync(debateId);
@@ -133,6 +123,7 @@ public class DebateController : ControllerBase
     }
 
     [HttpGet("{debateId}/result")]
+    [Authorize]
     public async Task<IActionResult> GetDebateResult(int debateId)
     {
         var result = await _debateService.GetDebateResultAsync(debateId);

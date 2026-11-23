@@ -23,6 +23,10 @@ public class DebateEvaluationWorker : BackgroundService
     private readonly TimeSpan _pollInterval;
     private readonly ILogger<DebateEvaluationWorker> _logger;
 
+    /// <summary>A debate whose evaluation keeps failing is given up on after this many tries (until the app restarts).</summary>
+    public const int MaxEvaluationAttempts = 5;
+    private readonly Dictionary<int, int> _failures = new();
+
     public DebateEvaluationWorker(
         IServiceScopeFactory scopeFactory,
         EvaluationQueue queue,
@@ -70,17 +74,25 @@ public class DebateEvaluationWorker : BackgroundService
         foreach (var debateId in queued)
         {
             ct.ThrowIfCancellationRequested();
+            if (_failures.GetValueOrDefault(debateId) >= MaxEvaluationAttempts)
+                continue;
+
             try
             {
                 // A fresh scope (and DbContext) per debate keeps failures and tracking isolated.
                 using var scope = _scopeFactory.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<IDebateEvaluationService>()
                     .TryEvaluateAsync(debateId, ct);
+                _failures.Remove(debateId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Already logged and re-queued by the service; retried next cycle.
-                _logger.LogDebug(ex, "Debate {DebateId} will be retried next cycle", debateId);
+                // Already logged and re-queued by the service; retried next cycle, up to a limit.
+                var failures = _failures[debateId] = _failures.GetValueOrDefault(debateId) + 1;
+                if (failures >= MaxEvaluationAttempts)
+                    _logger.LogError(ex, "Debate {DebateId} failed evaluation {Attempts} times; giving up until the app restarts", debateId, failures);
+                else
+                    _logger.LogWarning(ex, "Debate {DebateId} failed evaluation (attempt {Attempts}); will retry next cycle", debateId, failures);
             }
         }
     }

@@ -1,8 +1,9 @@
 ﻿using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+
+using System.ComponentModel.DataAnnotations;
 
 namespace DebateLeague.API.Controllers;
 
@@ -39,19 +40,7 @@ public class InvitationController : ControllerBase
     [Authorize]
     public async Task<IActionResult> GetGroupInvitations(int groupId)
     {
-        try
-        {
-            var invitations = await _invitationService.GetGroupInvitationsAsync(groupId);
-            return Ok(invitations);
-        }
-        catch (NotFoundException ex)
-        {
-            return NotFound(new { message = ex.Message });
-        }
-        catch (ForbiddenException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
-        }
+        return Ok(await _invitationService.GetGroupInvitationsAsync(groupId));
     }
 
     [HttpGet("mine")]
@@ -73,16 +62,8 @@ public class InvitationController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
         
-        bool success;
-        try
-        {
-            success = await _invitationService.AcceptInvitationAsync(code, userId);
-        }
-        catch (ForbiddenException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
-        }
-        
+        var success = await _invitationService.AcceptInvitationAsync(code, userId);
+
         if (!success)
             return BadRequest(new { message = " Failed to accept invitation. Check if invitation is legit." });
         
@@ -125,6 +106,9 @@ public class InvitationController : ControllerBase
 
 public class InviteUserRequest
 {
+    [Range(1, int.MaxValue)]
     public int GroupId { get; set; }
+
+    [Required, StringLength(30)]
     public string Username { get; set; } = string.Empty;
 }

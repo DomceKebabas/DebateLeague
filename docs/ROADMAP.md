@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-23
+- Last updated: 2026-11-24
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -23,10 +23,10 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 1 | Safety net: integration tests and CI | ✅ Merged | PR #24 (merged) |
 | 2 | Architecture | ✅ Done. PR to open and merge | `phase2/architecture` |
 | 3 | Domain debt | ✅ Done (stacked on `phase2/architecture`). PR to open and merge | `phase3/domain-debt` |
-| 4 | Technical debt and security | Not started | — |
+| 4 | Technical debt and security | ✅ Done (stacked on `phase3/domain-debt`). PR to open and merge | `phase4/security` |
 | 5 | PostgreSQL | Not started | — |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
-| 7 | Testing (continuous) | In progress: 111 tests (domain, application, AI parsing, migration, integration) | — |
+| 7 | Testing (continuous) | In progress: 164 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
 
@@ -44,9 +44,9 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 4 (technical debt and security), on a new branch `phase4/security` stacked on `phase3/domain-debt` until Phase 2 and 3 are merged.
+Phase 5 (PostgreSQL), on a new branch `phase5/postgres` stacked on `phase4/security` until the earlier phases are merged.
 
-**Before coding, consult the owner on D9, D10 and D11** (below). Phase 4 also closes the 4 remaining `[KnownBugFact]` tests: `OutOfTurnArgument_*`, `CreateDebate_*`, `GroupMembers_*` and `Register_WithEmptyCredentials_*`.
+**Before coding, consult the owner on D12** (below). Phase 5 also removes the `NuGetAuditSuppress` in `Directory.Build.props` and the SQLite-only migrations (see Phase 4's carried-over list).
 
 ## Decision log
 
@@ -66,6 +66,9 @@ Phase 4 (technical debt and security), on a new branch `phase4/security` stacked
 | D5 | Player stats | Keep the counters on `User`, updated exactly once inside the evaluation transaction. Add a recompute command to repair old double-counted data | 2026-11-12 |
 | D7 | Invite-by-username | A pending invitation the invited user accepts (`Invitation.InvitedUserId`, `GET /Invitation/mine`). The user is no longer added directly | 2026-11-23 |
 | D8 | Arguments per debate | One per player per debate, kept. Chosen for short, quick games; multi-round debates are a possible later feature | 2026-11-23 (owner: "whatever makes the game more fun") |
+| D9 | Auth tokens | A 1-hour access token (`JWT:AccessTokenMinutes`) plus a rotating refresh token in an httpOnly cookie, one cookie per user (`dl_rt_<userId>`) so several accounts can share a browser. Hashed in the new `RefreshTokens` table. Reuse of an old token after 30 s ends all of that user's sessions | 2026-11-24 |
+| D10 | Error format | RFC 7807 ProblemDetails from one `IExceptionHandler`, with a `message` field kept for the frontend | 2026-11-24 |
+| D11 | Validation | DataAnnotations on the input DTOs, no new dependency | 2026-11-24 |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
@@ -74,9 +77,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D9 | 4 | Auth tokens | A 1-hour access token plus a rotating refresh token in an httpOnly cookie. **[API change] [Schema]** |
-| D10 | 4 | Error response format | RFC 7807 ProblemDetails, keeping a `message` field for the transition. **[API change]** |
-| D11 | 4 | Validation | DataAnnotations (no new dependency), or FluentValidation. |
 | D12 | 5 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`, assuming no production data to keep. |
 | D13 | 6 | API types in the frontend | Generate them from OpenAPI with `openapi-typescript`. |
 | D14 | 8 | Hosting platform, when ready | Open (see A2). |
@@ -192,7 +192,26 @@ Carried over to Phase 4: service errors still reach the client through each cont
 - **Messages:** members only. Pagination returns the newest page.
 - **Leaderboard:** remove the N+1 queries and clamp `top`.
 
-### Phase 4: technical debt and security (size M)
+### Phase 4: technical debt and security (✅ done)
+
+Branch `phase4/security`, 164 tests, 0 warnings (warnings are now errors).
+
+What was done:
+1. **Errors (D10):** `ApiExceptionHandler` maps domain exceptions to 400/403/404/409 ProblemDetails (with `message`), unexpected errors to a 500 without internals, and validation failures to `ValidationProblemDetails`. The controllers' `try/catch` blocks are gone, and services throw `DomainException` instead of `InvalidOperationException`. Fixes `OutOfTurnArgument_*`. **[API change]**
+2. **Authorization:** `GroupAccess` (membership and ownership) is used by the group, debate, argument, team, turn and message services. All the formerly anonymous group endpoints need a token. `GET /Debate/active` without a group lists only the caller's groups. Only the group owner creates debates. The hub checks membership, and `NotifyNewArgument`, `NotifyNewVote` and `BroadcastDebateResults` were removed. Fixes `CreateDebate_*` and `GroupMembers_*`. **[API change]**
+3. **Validation (D11):** DataAnnotations on every input DTO. `groupId` is an int (a JSON string is still accepted). Fixes `Register_WithEmptyCredentials_*`. **[API change]**
+4. **Auth hardening (D9):** access tokens last 1 hour, `POST /Auth/refresh` and `POST /Auth/logout` use a rotating, hashed refresh token in an httpOnly cookie, `/Auth/*` is rate limited (20 per minute per IP, configurable), and emails are case-insensitive. New table `RefreshTokens` (migration `RefreshTokens`). Frontend: `api.js` refreshes on a 401 and retries once. **[API change] [Schema]**
+5. **AI:** a system prompt, player text escaped inside tagged blocks, JSON mode, a timeout, 3 attempts, and no mock fallback. The worker stops retrying a debate after 5 failures.
+6. **Transport and observability:** CORS origins from configuration, forwarded headers, HSTS, security headers, `/health/live` and `/health/ready`, and `ILogger` instead of `Console.WriteLine`.
+7. **Packages and build:** the legacy SignalR 1.2.0 package (and its vulnerable dependencies) was removed, central package management and `Directory.Build.props` (warnings as errors) were added, and so were `.editorconfig` and a working `DebateLeague.API.http`.
+
+Not done, on purpose:
+- **No ASP.NET policy classes** (`GroupMember`, `GroupOwner`, `TurnHolder`): the rules live in the services (`GroupAccess`, `TurnService`) so they run the same from HTTP, the hub and the worker.
+- **OpenTelemetry** (optional in the plan) was skipped.
+- **The SQLite native-library advisory** (`SQLitePCLRaw.lib.e_sqlite3` 2.1.10, High) is suppressed, not fixed. Upgrading the library makes SQLite reject a raw column name in the applied migration `SyncDatabaseSchema`, so a fresh database cannot be built. Phase 5 replaces the migrations with one Postgres baseline, which removes the problem; remove the suppression then.
+- Frontend: registration shows the server's validation message, but there is no client-side check of the new password rule yet (Phase 6).
+
+#### Original Phase 4 plan (for reference)
 
 - **Errors:** ProblemDetails plus an `IExceptionHandler` that maps domain exceptions to 400/403/404/409. No stack traces outside Development (D10). Fixes `OutOfTurnArgument_*`.
 - **Authorization:** `GroupMember`, `GroupOwner` and `TurnHolder` policies.

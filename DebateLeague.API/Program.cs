@@ -1,11 +1,18 @@
 using System.Text;
 using DebateLeague.API.Auth;
+using DebateLeague.API.Errors;
+using DebateLeague.API.Health;
 using DebateLeague.API.Hubs;
 using DebateLeague.Application;
 using DebateLeague.Infrastructure.Options;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -26,17 +33,49 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowReactApp", policy =>
     {
-        policy.WithOrigins("http://localhost:3000")
+        // Allowed browser origins come from configuration (Cors:AllowedOrigins), e.g. the
+        // Cors__AllowedOrigins__0 environment variable in production.
+        var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+        policy.WithOrigins(origins is { Length: > 0 } ? origins : new[] { "http://localhost:3000" })
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
     });
 });
 
+// Errors (decision D10): one exception handler -> RFC 7807 ProblemDetails, plus a `message` field
+// so the current frontend keeps working.
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        ApiExceptionHandler.Decorate(context.ProblemDetails, context.HttpContext);
+    };
+});
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // Validation failures: the standard ValidationProblemDetails, with the first error as `message`.
+        var defaultFactory = options.InvalidModelStateResponseFactory;
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var result = defaultFactory(context);
+            if (result is ObjectResult { Value: ValidationProblemDetails problem })
+            {
+                problem.Extensions["message"] = context.ModelState.Values
+                    .SelectMany(v => v.Errors).Select(e => e.ErrorMessage)
+                    .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? problem.Title;
+            }
+            return result;
+        };
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+        // groupId used to be a string: keep accepting "5" as well as 5.
+        options.JsonSerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString;
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
     });
 builder.Services.AddEndpointsApiExplorer();
@@ -116,6 +155,39 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
+// Liveness (/health/live) says the process is up; readiness (/health/ready) also needs the database.
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: new[] { "ready" });
+
+// Brute-force protection for /api/Auth/* (login, register, refresh), per client IP.
+var authPermitPerMinute = builder.Configuration.GetValue("RateLimiting:AuthPermitPerMinute", 20);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+        httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = authPermitPerMinute,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+    options.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Too many requests",
+            Detail = "Too many attempts. Please wait a minute and try again."
+        };
+        ApiExceptionHandler.Decorate(problem, context.HttpContext);
+        await context.HttpContext.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json", ct);
+    };
+});
+
 // API-layer adapters for Application ports
 builder.Services.AddScoped<IDebateNotifier, SignalRDebateNotifier>();
 builder.Services.AddHttpContextAccessor();
@@ -139,14 +211,43 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+// Behind a reverse proxy (set ASPNETCORE_FORWARDEDHEADERS_ENABLED=true there) the real client IP
+// and scheme come from the X-Forwarded-* headers; the rate limiter and HTTPS redirect need them.
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                       | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto
+});
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
+
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "no-referrer";
+    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    // This is a JSON API: it never needs to load or embed anything (Swagger UI in Development does).
+    if (!context.Request.Path.StartsWithSegments("/swagger"))
+        headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    await next();
+});
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseCors("AllowReactApp");
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapHub<DebateHub>("/chathub");
 
 app.MapControllers();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 
 app.Run();
 

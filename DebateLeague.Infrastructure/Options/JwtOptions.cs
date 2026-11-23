@@ -21,4 +21,8 @@ public class JwtOptions
 
     [Required]
     public string Audience { get; set; } = string.Empty;
+
+    /// <summary>Access tokens are short-lived (decision D9); the refresh token renews them.</summary>
+    [Range(1, 1440)]
+    public int AccessTokenMinutes { get; set; } = 60;
 }

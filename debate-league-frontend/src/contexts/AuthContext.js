@@ -28,6 +28,13 @@ export const AuthProvider = ({ children }) => {
     setLoading(false);
   }, []);
 
+  // api.js renews the access token (using the refresh cookie) when it expires.
+  useEffect(() => {
+    const onRefreshed = (event) => setToken(event.detail);
+    window.addEventListener('auth:token-refreshed', onRefreshed);
+    return () => window.removeEventListener('auth:token-refreshed', onRefreshed);
+  }, []);
+
   const login = async (email, password) => {
     try {
       const response = await api.post('/Auth/login', { email, password });
@@ -75,6 +82,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    // Ends the session on the server too (best effort).
+    if (user?.id) {
+      api.post('/Auth/logout', { userId: user.id }).catch(() => {});
+    }
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('user');
     setToken(null);

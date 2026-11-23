@@ -3,6 +3,7 @@ using DebateLeague.Application.DTOs.Group;
 using DebateLeague.Application.DTOs.GroupMember;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
@@ -10,10 +11,12 @@ namespace DebateLeague.Application.Services;
 public class GroupService : IGroupService
 {
     private readonly IAppDbContext _context;
+    private readonly ICurrentUser _currentUser;
 
-    public GroupService(IAppDbContext context)
+    public GroupService(IAppDbContext context, ICurrentUser currentUser)
     {
         _context = context;
+        _currentUser = currentUser;
     }
 
     public async Task<List<GroupReadDto>> GetAllGroupsAsync(string? userId = null)
@@ -53,6 +56,10 @@ public class GroupService : IGroupService
 
         if (group == null)
             return null;
+
+        // Only members can look at a group.
+        if (string.IsNullOrEmpty(userId) || !group.GroupMembers.Any(gm => gm.UserId == userId))
+            throw new ForbiddenException("You are not a member of this group.");
 
         return new GroupReadDto
         {
@@ -201,6 +208,8 @@ public class GroupService : IGroupService
 
     public async Task<List<GroupMemberReadDto>> GetGroupMembersAsync(int groupId)
     {
+        await GroupAccess.EnsureGroupMemberAsync(_context, groupId, _currentUser.UserId);
+
         var members = await _context.GroupMembers
             .Include(gm => gm.User)
             .Include(gm => gm.Group)

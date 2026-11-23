@@ -19,7 +19,7 @@ public class Invitation
     public DateTime UsedAt { get; set; }
     
     //Navigation properties
-    public Group Group { get; set; } = null;
+    public Group Group { get; set; } = null!;
     public User CreatedBy { get; set; } = null!;
     public User? UsedBy { get; set; }
 }

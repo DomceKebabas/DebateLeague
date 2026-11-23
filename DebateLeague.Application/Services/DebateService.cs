@@ -5,8 +5,10 @@ using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.DTOs.Vote;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace DebateLeague.Application.Services;
 
@@ -14,11 +16,15 @@ public class DebateService : IDebateService
 {
     private readonly IAppDbContext _context;
     private readonly TimeProvider _time;
+    private readonly ICurrentUser _currentUser;
+    private readonly ILogger<DebateService> _logger;
 
-    public DebateService(IAppDbContext context, TimeProvider time)
+    public DebateService(IAppDbContext context, TimeProvider time, ICurrentUser currentUser, ILogger<DebateService> logger)
     {
+        _logger = logger;
         _context = context;
         _time = time;
+        _currentUser = currentUser;
     }
 
     /// <summary>Dates are stored in UTC. A date with no kind (as JSON without "Z" gives) is taken as UTC.</summary>
@@ -52,13 +58,20 @@ public class DebateService : IDebateService
         {
             DebateStatus.Active, DebateStatus.AwaitingEvaluation, DebateStatus.Evaluating, DebateStatus.Evaluated
         };
+        var userId = _currentUser.UserId;
         var query = _context.DebateRounds
             .Include(d => d.Group)
             .Where(d => visible.Contains(d.Status));
 
         if (groupId.HasValue)
         {
+            await GroupAccess.EnsureGroupMemberAsync(_context, groupId.Value, userId);
             query = query.Where(d => d.GroupId == groupId.Value);
+        }
+        else
+        {
+            // Without a group filter: the debates of the groups the caller belongs to.
+            query = query.Where(d => d.Group.GroupMembers.Any(m => m.UserId == userId));
         }
 
         var debates = await query
@@ -86,6 +99,8 @@ public class DebateService : IDebateService
         if (debate == null)
             return null;
 
+        await GroupAccess.EnsureGroupMemberAsync(_context, debate.GroupId, _currentUser.UserId);
+
         return new DebateRoundReadDto
         {
             Id = debate.Id,
@@ -100,13 +115,15 @@ public class DebateService : IDebateService
 
     public async Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto)
     {
-        // Validate GroupId format
-        if (!int.TryParse(dto.GroupId, out int groupId))
-            return null;
+        var groupId = dto.GroupId;
 
         var group = await _context.Groups.FindAsync(groupId);
         if (group == null)
             return null;
+
+        // Only the group's owner starts debates.
+        if (group.OwnerId != _currentUser.UserId)
+            throw new ForbiddenException("Only the group owner can create debates.");
 
         var startDate = ToUtc(dto.StartDate);
         var endDate = ToUtc(dto.EndDate);
@@ -190,7 +207,7 @@ public class DebateService : IDebateService
     
         if (debate == null || debate.Status != DebateStatus.Active)
         {
-            Console.WriteLine($"Vote failed: Debate {debateId} not found or not active");
+            _logger.LogInformation("Vote rejected: debate {DebateId} not found or not active", debateId);
             return false;
         }
 
@@ -198,7 +215,7 @@ public class DebateService : IDebateService
         var isMember = debate.Group.GroupMembers.Any(gm => gm.UserId == userId);
         if (!isMember)
         {
-            Console.WriteLine($"User {userId} is not a member of group {debate.GroupId}");
+            _logger.LogInformation("Vote rejected: user {UserId} is not a member of group {GroupId}", userId, debate.GroupId);
             return false;
         }
 
@@ -208,7 +225,7 @@ public class DebateService : IDebateService
 
         if (existingVote != null)
         {
-            Console.WriteLine($"User {userId} already voted for debate {debateId}");
+            _logger.LogInformation("Vote rejected: user {UserId} already voted in debate {DebateId}", userId, debateId);
             return false;
         }
 
@@ -224,13 +241,14 @@ public class DebateService : IDebateService
         _context.Votes.Add(vote);
         await _context.SaveChangesAsync();
     
-        Console.WriteLine($"Vote recorded: User {userId} voted {(isPro ? "PRO" : "CON")} for debate {debateId}");
+        _logger.LogInformation("Vote recorded: user {UserId} voted {Side} in debate {DebateId}", userId, isPro ? "PRO" : "CON", debateId);
     
         return true;
     }
 
     public async Task<List<ArgumentReadDto>> GetDebateArgumentsAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
         var arguments = await _context.Arguments
             .Include(a => a.User)
             .Where(a => a.DebateRoundId == debateId)
@@ -252,6 +270,7 @@ public class DebateService : IDebateService
 
     public async Task<AIResultReadDto?> GetDebateResultAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
         var result = await _context.AIResults
             .FirstOrDefaultAsync(r => r.DebateRoundId == debateId);
 
@@ -271,6 +290,8 @@ public class DebateService : IDebateService
 
     public async Task<List<VoteReadDto>> GetDebateVotesAsync(int debateId)
     {
+        await GroupAccess.EnsureDebateMemberAsync(_context, debateId, _currentUser.UserId);
+
         // Project to a DTO: returning Vote entities serialized User.PasswordHash and Email.
         return await _context.Votes
             .Where(v => v.DebateRoundId == debateId)

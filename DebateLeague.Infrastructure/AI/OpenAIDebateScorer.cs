@@ -9,18 +9,21 @@ namespace DebateLeague.Infrastructure.AI;
 /// <summary>
 /// Scores debates with OpenAI (FeatureFlags:EnableAIEvaluation = true).
 ///
-/// Kept from the pre-Phase-2 behavior: if a call fails or returns unparseable output, the
-/// scorer falls back to <see cref="MockDebateScorer"/> so a debate still finishes.
-/// KNOWN ISSUE for Phase 4 (AI robustness): silently substituting mock scores in production
-/// is wrong; Phase 4 replaces this with retries + structured output, and an explicit failure.
+/// Each call has a timeout, asks for a JSON object, and is retried a few times. If it still
+/// fails, the exception propagates: the evaluation service puts the debate back in the queue
+/// and the worker tries again later. Fake (mock) scores are never substituted, because they
+/// would end up on the leaderboard as if a judge had produced them.
 /// </summary>
 public class OpenAIDebateScorer : IDebateScorer
 {
+    private const int MaxAttempts = 3;
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
 
     private readonly ChatClient _chat;
-    private readonly MockDebateScorer _fallback = new();
     private readonly ILogger<OpenAIDebateScorer> _logger;
+
+    /// <summary>Wait between attempts; overridable so tests do not sleep.</summary>
+    internal Func<int, TimeSpan> RetryDelay { get; set; } = attempt => TimeSpan.FromSeconds(Math.Pow(2, attempt));
 
     public OpenAIDebateScorer(IOptions<OpenAIOptions> options, ILogger<OpenAIDebateScorer> logger)
     {
@@ -28,32 +31,29 @@ public class OpenAIDebateScorer : IDebateScorer
         _logger = logger;
     }
 
-    public async Task<TeamScores> ScoreTeamsAsync(string topic, IReadOnlyList<ScoringArgument> arguments, CancellationToken ct)
-    {
-        try
-        {
-            var reply = await CompleteAsync(EvaluationPrompts.TeamEvaluation(topic, arguments), ct);
-            return EvaluationResponseParser.ParseTeamScores(reply);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "OpenAI team scoring failed; falling back to mock scores");
-            return await _fallback.ScoreTeamsAsync(topic, arguments, ct);
-        }
-    }
+    public Task<TeamScores> ScoreTeamsAsync(string topic, IReadOnlyList<ScoringArgument> arguments, CancellationToken ct) =>
+        WithRetriesAsync("team scoring", EvaluationPrompts.TeamEvaluation(topic, arguments),
+            EvaluationResponseParser.ParseTeamScores, ct);
 
-    public async Task<ParticipantScores> ScoreParticipantAsync(
-        string topic, string userId, IReadOnlyList<ScoringArgument> arguments, CancellationToken ct)
+    public Task<ParticipantScores> ScoreParticipantAsync(
+        string topic, string userId, IReadOnlyList<ScoringArgument> arguments, CancellationToken ct) =>
+        WithRetriesAsync($"scoring of {userId}", EvaluationPrompts.ParticipantEvaluation(topic, userId, arguments),
+            EvaluationResponseParser.ParseParticipantScores, ct);
+
+    private async Task<T> WithRetriesAsync<T>(string what, string prompt, Func<string, T> parse, CancellationToken ct)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            var reply = await CompleteAsync(EvaluationPrompts.ParticipantEvaluation(topic, userId, arguments), ct);
-            return EvaluationResponseParser.ParseParticipantScores(reply);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "OpenAI participant scoring failed for {UserId}; falling back to mock scores", userId);
-            return await _fallback.ScoreParticipantAsync(topic, userId, arguments, ct);
+            try
+            {
+                var reply = await CompleteAsync(prompt, ct);
+                return parse(reply);
+            }
+            catch (Exception ex) when (attempt < MaxAttempts && !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "OpenAI {What} failed (attempt {Attempt} of {Max}); retrying", what, attempt, MaxAttempts);
+                await Task.Delay(RetryDelay(attempt), ct);
+            }
         }
     }
 
@@ -62,7 +62,10 @@ public class OpenAIDebateScorer : IDebateScorer
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(CallTimeout);
 
-        ChatCompletion completion = await _chat.CompleteChatAsync([new UserChatMessage(prompt)], cancellationToken: timeout.Token);
+        var options = new ChatCompletionOptions { ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat() };
+        ChatCompletion completion = await _chat.CompleteChatAsync(
+            [new SystemChatMessage(EvaluationPrompts.System), new UserChatMessage(prompt)],
+            options, timeout.Token);
 
         var text = completion.Content.Count > 0 ? completion.Content[0].Text : null;
         if (string.IsNullOrWhiteSpace(text))

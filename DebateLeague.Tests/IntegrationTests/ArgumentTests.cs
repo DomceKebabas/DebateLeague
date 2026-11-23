@@ -38,6 +38,17 @@ public class ArgumentTests : IClassFixture<DebateLeagueApiFactory>
         Assert.Equal((pro.Id, true, false), (stored.UserId, stored.IsPro, stored.IsAI));
     }
 
+    // Formerly KnownBugTests.OutOfTurnArgument_Returns4xx_Not500 (fixed in Phase 4 by the exception handler).
+    [Fact]
+    public async Task OutOfTurnArgument_Returns4xx_Not500()
+    {
+        var (_, con, debate) = await _api.SetUpTwoPlayerDebateAsync();
+
+        var response = await _api.SubmitArgumentAsync(con, debate.Id, "Out of turn.", isPro: false);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     [Fact]
     public async Task SecondArgumentInTheSameDebate_IsRejected()
     {

@@ -40,6 +40,7 @@ public class ArgumentController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize]
     public async Task<IActionResult> GetArgumentById(int id)
     {
         var argument = await _argumentService.GetArgumentByIdAsync(id);

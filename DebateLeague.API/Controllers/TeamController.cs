@@ -1,5 +1,4 @@
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,23 +21,8 @@ public class TeamController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CreateTeamsFromVotes(int debateId)
     {
-        try
-        {
-            var teams = await _teamService.CreateTeamsFromVotesAsync(debateId);
-            return Ok(teams);
-        }
-        catch (ForbiddenException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
-        }
-        catch (NotFoundException ex)
-        {
-            return NotFound(new { message = ex.Message });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var teams = await _teamService.CreateTeamsFromVotesAsync(debateId);
+        return Ok(teams);
     }
 
     [HttpGet("debate/{debateId}")]
@@ -73,15 +57,7 @@ public class TeamController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
-        bool success;
-        try
-        {
-            success = await _teamService.DeclineLeadershipAsync(teamId, userId);
-        }
-        catch (DomainException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var success = await _teamService.DeclineLeadershipAsync(teamId, userId);
 
         if (!success)
             return BadRequest(new { message = "Failed to decline leadership" });
@@ -93,14 +69,7 @@ public class TeamController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CanCreateTeams(int debateId)
     {
-        try
-        {
-            var (canCreate, message) = await _teamService.CanCreateTeamsAsync(debateId);
-            return Ok(new { canCreate, message });
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { canCreate = false, message = ex.Message });
-        }
+        var (canCreate, message) = await _teamService.CanCreateTeamsAsync(debateId);
+        return Ok(new { canCreate, message });
     }
 }

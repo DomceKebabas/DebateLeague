@@ -1,10 +1,10 @@
-﻿using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Exceptions;
+using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DebateLeague.API.Controllers;
 
+/// <summary>Rule violations are thrown as domain exceptions and mapped by <c>ApiExceptionHandler</c>.</summary>
 [ApiController]
 [Route("api/[controller]")]
 public class TurnController : ControllerBase
@@ -22,19 +22,12 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> InitializeFirstTurn(int debateId)
     {
-        try
-        {
-            var turn = await _turnService.InitializeFirstTurnAsync(debateId);
-            
-            if (turn == null)
-                return BadRequest(new { message = "Failed to initialize turns. Check if team exists."});
-            
-            return Ok(turn);
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var turn = await _turnService.InitializeFirstTurnAsync(debateId);
+
+        if (turn == null)
+            return BadRequest(new { message = "Failed to initialize turns. Check if team exists."});
+
+        return Ok(turn);
     }
 
     [HttpGet("debate/{debateId}/current")]
@@ -42,10 +35,10 @@ public class TurnController : ControllerBase
     public async Task<IActionResult> GetCurrentTurn(int debateId)
     {
         var turn = await _turnService.GetCurrentTurnAsync(debateId);
-        
+
         if (turn == null)
             return NotFound(new { message = "No active turn found"});
-        
+
         return Ok(turn);
     }
 
@@ -74,17 +67,7 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> CompleteTurn(int turnId)
     {
-        bool success;
-        try
-        {
-            success = await _turnService.CompleteTurnAsync(turnId);
-        }
-        catch (ForbiddenException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
-        }
-
-        if(!success)
+        if (!await _turnService.CompleteTurnAsync(turnId))
             return BadRequest(new { message = "Failed to complete turn"});
 
         return Ok(new { message = "Turn completed successfully" });
@@ -94,20 +77,9 @@ public class TurnController : ControllerBase
     [Authorize]
     public async Task<IActionResult> SkipTurn(int turnId)
     {
-        bool success;
-        try
-        {
-            success = await _turnService.SkipTurnAsync(turnId);
-        }
-        catch (ForbiddenException ex)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
-        }
-
-        if (!success)
+        if (!await _turnService.SkipTurnAsync(turnId))
             return BadRequest(new { message = "Failed to skip turn"});
 
         return Ok(new { message = "Skipped turn, moved to the back of the line" });
     }
-    
 }
