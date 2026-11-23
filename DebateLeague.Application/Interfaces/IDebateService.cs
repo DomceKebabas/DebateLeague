@@ -7,6 +7,8 @@ namespace DebateLeague.Application.Interfaces;
 
 public interface IDebateService
 {
+    /// <summary>Moves Upcoming debates whose start date has arrived to Active (worker only). Returns how many.</summary>
+    Task<int> ActivateStartedDebatesAsync(CancellationToken ct = default);
     Task<List<DebateRoundReadDto>> GetActiveDebatesAsync(int? groupId = null);
     Task<DebateRoundReadDto?> GetDebateByIdAsync(int id);
     Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto);

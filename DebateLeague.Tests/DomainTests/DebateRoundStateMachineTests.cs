@@ -45,7 +45,7 @@ public class DebateRoundStateMachineTests
     public void MarkAwaitingEvaluation_FromNonActiveStatus_Throws(DebateStatus status)
     {
         var debate = Active();
-        debate.OverrideStatusByOwner(status);
+        Force(debate, status);
 
         Assert.Throws<ConflictException>(debate.MarkAwaitingEvaluation);
     }
@@ -56,7 +56,7 @@ public class DebateRoundStateMachineTests
         var debate = Active();
         Assert.Throws<ConflictException>(debate.CompleteEvaluation);
 
-        debate.OverrideStatusByOwner(DebateStatus.Evaluating);
+        Force(debate, DebateStatus.Evaluating);
         debate.CompleteEvaluation();
 
         Assert.Equal(DebateStatus.Evaluated, debate.Status);
@@ -66,9 +66,59 @@ public class DebateRoundStateMachineTests
     public void Close_IsNotAllowedOnceEvaluated()
     {
         var debate = Active();
-        debate.OverrideStatusByOwner(DebateStatus.Evaluated);
+        Force(debate, DebateStatus.Evaluated);
 
         Assert.Throws<ConflictException>(debate.Close);
+    }
+
+    // Status has a private setter on purpose; tests put a debate in any state through reflection.
+    private static void Force(DebateRound debate, DebateStatus status) =>
+        typeof(DebateRound).GetProperty(nameof(DebateRound.Status))!.SetValue(debate, status);
+
+    [Fact]
+    public void Activate_MovesUpcomingToActive_AndIsANoOpOtherwise()
+    {
+        var upcoming = DebateRound.Create("t", Now.AddMinutes(5), Now.AddHours(1), 1, Now);
+        upcoming.Activate();
+        Assert.Equal(DebateStatus.Active, upcoming.Status);
+
+        var closed = Active();
+        Force(closed, DebateStatus.Closed);
+        closed.Activate();
+        Assert.Equal(DebateStatus.Closed, closed.Status);
+    }
+
+    [Theory]
+    [InlineData(DebateStatus.AwaitingEvaluation)]
+    [InlineData(DebateStatus.Evaluating)]
+    [InlineData(DebateStatus.Evaluated)]
+    [InlineData(DebateStatus.Closed)]
+    public void Reschedule_AfterTheDebateIsOver_Throws(DebateStatus status)
+    {
+        var debate = Active();
+        Force(debate, status);
+
+        Assert.Throws<ConflictException>(() => debate.Reschedule("new", Now, Now.AddHours(1)));
+    }
+
+    [Fact]
+    public void Reschedule_RejectsEndBeforeStart_AndKeepsTheStatus()
+    {
+        var debate = Active();
+
+        Assert.Throws<DomainException>(() => debate.Reschedule("new", Now, Now.AddSeconds(-1)));
+        Assert.Equal(DebateStatus.Active, debate.Status);
+        Assert.Equal("t", debate.Topic);
+    }
+
+    [Fact]
+    public void Reschedule_UpdatesTopicAndDates()
+    {
+        var debate = Active();
+
+        debate.Reschedule("new topic", Now, Now.AddDays(1));
+
+        Assert.Equal(("new topic", Now, Now.AddDays(1)), (debate.Topic, debate.StartDate, debate.EndDate));
     }
 
     private static DebateRound Active() => DebateRound.Create("t", Now.AddMinutes(-1), Now.AddHours(1), 1, Now);

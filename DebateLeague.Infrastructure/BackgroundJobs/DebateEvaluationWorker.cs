@@ -9,7 +9,8 @@ namespace DebateLeague.Infrastructure.BackgroundJobs;
 
 /// <summary>
 /// The only thing that evaluates debates (decision D3). Each cycle it:
-///   0. skips turns whose time ran out (the next player gets the turn),
+///   0. starts Upcoming debates whose start date has arrived,
+///      and skips turns whose time ran out (the next player gets the turn),
 ///   1. moves expired Active debates to AwaitingEvaluation (or Closed if nobody argued),
 ///   2. evaluates every AwaitingEvaluation debate, each in its own DI scope.
 /// It wakes on <see cref="EvaluationQueue"/> signals or every PollIntervalSeconds.
@@ -59,6 +60,7 @@ public class DebateEvaluationWorker : BackgroundService
         IReadOnlyList<int> queued;
         using (var scope = _scopeFactory.CreateScope())
         {
+            await scope.ServiceProvider.GetRequiredService<IDebateService>().ActivateStartedDebatesAsync(ct);
             await scope.ServiceProvider.GetRequiredService<ITurnService>().SkipExpiredTurnsAsync(ct);
             var service = scope.ServiceProvider.GetRequiredService<IDebateEvaluationService>();
             await service.QueueExpiredDebatesAsync(ct);

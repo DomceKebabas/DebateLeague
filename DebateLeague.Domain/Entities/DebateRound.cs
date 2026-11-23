@@ -66,11 +66,29 @@ public class DebateRound
         Status = DebateStatus.Closed;
     }
 
+    /// <summary>The start date has arrived: an Upcoming debate becomes Active. No-op if already started.</summary>
+    public void Activate()
+    {
+        if (Status != DebateStatus.Upcoming) return;
+        Status = DebateStatus.Active;
+    }
+
     /// <summary>
-    /// Legacy: PUT /api/Debate/{id} lets the group owner set any status. Phase 3 removes this
-    /// ability [API change]; until then it is kept so existing behavior doesn't change.
+    /// Changes the topic and dates. Only allowed before the debate is over (Upcoming or Active).
+    /// The status is never set directly: it follows from the dates and the game flow.
     /// </summary>
-    public void OverrideStatusByOwner(DebateStatus status) => Status = status;
+    public void Reschedule(string? topic, DateTime startUtc, DateTime endUtc)
+    {
+        if (Status is not (DebateStatus.Upcoming or DebateStatus.Active))
+            throw new ConflictException($"Debate {Id} can no longer be edited while {Status}.");
+        if (endUtc <= startUtc)
+            throw new DomainException("End date must be after start date.");
+
+        if (!string.IsNullOrWhiteSpace(topic))
+            Topic = topic;
+        StartDate = startUtc;
+        EndDate = endUtc;
+    }
 
     private void EnsureStatus(DebateStatus expected, string action)
     {

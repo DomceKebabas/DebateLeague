@@ -21,6 +21,29 @@ public class DebateService : IDebateService
         _time = time;
     }
 
+    /// <summary>Dates are stored in UTC. A date with no kind (as JSON without "Z" gives) is taken as UTC.</summary>
+    private static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
+
+    public async Task<int> ActivateStartedDebatesAsync(CancellationToken ct = default)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        var due = await _context.DebateRounds
+            .Where(d => d.Status == DebateStatus.Upcoming && d.StartDate <= now)
+            .ToListAsync(ct);
+
+        foreach (var debate in due)
+            debate.Activate();
+
+        if (due.Count > 0)
+            await _context.SaveChangesAsync(ct);
+        return due.Count;
+    }
+
     public async Task<List<DebateRoundReadDto>> GetActiveDebatesAsync(int? groupId = null)
     {
         // "Active" for the debate room: in progress, being evaluated, or finished with results.
@@ -85,13 +108,8 @@ public class DebateService : IDebateService
         if (group == null)
             return null;
 
-        // Ensure dates are in UTC
-        var startDate = dto.StartDate.Kind == DateTimeKind.Utc
-            ? dto.StartDate
-            : dto.StartDate.ToUniversalTime();
-        var endDate = dto.EndDate.Kind == DateTimeKind.Utc
-            ? dto.EndDate
-            : dto.EndDate.ToUniversalTime();
+        var startDate = ToUtc(dto.StartDate);
+        var endDate = ToUtc(dto.EndDate);
 
         // Validate date range
         if (endDate <= startDate)
@@ -128,12 +146,8 @@ public class DebateService : IDebateService
         if (userId != null && debate.Group.OwnerId != userId)
             return null;
 
-        if (!string.IsNullOrEmpty(dto.Topic))
-            debate.Topic = dto.Topic;
-
-        debate.StartDate = dto.StartDate;
-        debate.EndDate = dto.EndDate;
-        debate.OverrideStatusByOwner(dto.Status); // legacy, removed in Phase 3
+        // dto.Status is ignored: the status follows from the dates and the game flow, never from a client.
+        debate.Reschedule(dto.Topic, ToUtc(dto.StartDate), ToUtc(dto.EndDate));
 
         await _context.SaveChangesAsync();
 
