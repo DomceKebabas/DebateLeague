@@ -26,6 +26,9 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
     // 70 chars: satisfies JwtOptions' 64-char minimum. Test-only value, not a real secret.
     public const string TestSigningKey = "integration-tests-only-signing-key-0123456789-abcdefghijklmnopqrstuv";
 
+    /// <summary>Auth requests allowed per minute. Generous by default; the rate-limit test sets it low before first use.</summary>
+    public string AuthPermitPerMinute { get; set; } = "100000";
+
     private readonly string _databasePath =
         Path.Combine(Path.GetTempPath(), $"debateleague-tests-{Guid.NewGuid():N}.db");
 
@@ -40,6 +43,7 @@ public class DebateLeagueApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("JWT:Audience", "DebateUsers");
         builder.UseSetting("FeatureFlags:EnableAIEvaluation", "false");
         builder.UseSetting("Evaluation:PollIntervalSeconds", "1");
+        builder.UseSetting("RateLimiting:AuthPermitPerMinute", AuthPermitPerMinute);
 
         builder.ConfigureServices(services =>
         {

@@ -10,6 +10,7 @@ public static class DependencyInjection
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IRefreshTokenService, RefreshTokenService>();
         services.AddScoped<IGroupService, GroupService>();
         services.AddScoped<IInvitationService, InvitationService>();
         services.AddScoped<IDebateService, DebateService>();

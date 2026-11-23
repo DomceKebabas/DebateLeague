@@ -20,7 +20,9 @@ public class AuthService : IAuthService
 
         public async Task<(UserReadDto? user, string? token)> RegisterAsync(UserCreateDto dto)
         {
-            if (await _context.Users.AnyAsync(u => u.Email == dto.Email))
+            var email = NormalizeEmail(dto.Email);
+
+            if (await _context.Users.AnyAsync(u => u.Email.ToLower() == email))
                 return (null, null);
 
             if (await _context.Users.AnyAsync(u => u.Username == dto.Username))
@@ -31,7 +33,7 @@ public class AuthService : IAuthService
             var user = new User
             {
                 Id = Guid.NewGuid().ToString(),
-                Email = dto.Email,
+                Email = email,
                 Username = dto.Username,
                 PasswordHash = hashedPassword,
                 CreatedAt = DateTime.UtcNow
@@ -54,7 +56,8 @@ public class AuthService : IAuthService
 
         public async Task<(UserReadDto? user, string? token)> LoginAsync(string email, string password)
         {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
+            var normalized = NormalizeEmail(email);
+            var user = await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalized);
 
             if (user == null)
                 return (null, null);
@@ -73,6 +76,9 @@ public class AuthService : IAuthService
 
             return (userReadDto, token);
         }
+
+        // Emails are compared case-insensitively and stored lower-cased from now on.
+        private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
         public async Task<UserReadDto?> GetCurrentUserAsync(string userId)
         {
