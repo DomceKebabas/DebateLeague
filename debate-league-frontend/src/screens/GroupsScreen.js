@@ -16,6 +16,7 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [showJoinWithCode, setShowJoinWithCode] = useState(false);
   const [joinCode, setJoinCode] = useState('');
+  const [pendingInvitations, setPendingInvitations] = useState([]);
 
   useEffect(() => {
     fetchGroups();
@@ -26,6 +27,9 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
       setLoading(true);
       const response = await api.get('/Group');
       setGroups(response.data || []);
+      // Invitations sent to me by username wait here until I accept them.
+      const invitations = await api.get('/Invitation/mine');
+      setPendingInvitations(invitations.data || []);
     } catch (error) {
       console.error('Failed to fetch groups:', error);
     } finally {
@@ -70,7 +74,7 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
         username: inviteUsername,
       });
       setInviteUsername('');
-      alert('Invitation sent successfully!');
+      alert('Invitation sent! They can accept it from their groups page.');
     } catch (error) {
       console.error('Failed to send invitation:', error);
       alert(error.response?.data?.message || 'Failed to send invitation');
@@ -111,6 +115,16 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
     }
   };
 
+  const handleAcceptInvitation = async (code) => {
+    try {
+      await api.post(`/Invitation/${code}/accept`);
+      await fetchGroups();
+    } catch (error) {
+      console.error('Failed to accept invitation:', error);
+      alert(error.response?.data?.message || 'Failed to accept invitation');
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -144,6 +158,29 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
       </div>
 
       <div className="container mx-auto px-4 py-6">
+        {/* Invitations waiting for my answer */}
+        {pendingInvitations.length > 0 && (
+          <div className="mb-6 bg-white shadow-md rounded-lg p-4">
+            <h2 className="text-lg font-bold text-gray-800 mb-3">Pending invitations</h2>
+            <ul className="space-y-2">
+              {pendingInvitations.map((invitation) => (
+                <li key={invitation.id} className="flex items-center justify-between">
+                  <span className="text-gray-700">
+                    <strong>{invitation.createdByUsername}</strong> invited you to{' '}
+                    <strong>{invitation.groupName}</strong>
+                  </span>
+                  <button
+                    onClick={() => handleAcceptInvitation(invitation.code)}
+                    className="px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-green-600 transition"
+                  >
+                    Accept
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Create Group and Join with Code Buttons */}
         <div className="mb-6 flex gap-4">
           {showCreateGroup ? (

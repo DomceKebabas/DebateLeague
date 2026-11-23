@@ -1,18 +1,40 @@
 ﻿using DebateLeague.Application.DTOs.Message;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 
 namespace DebateLeague.Application.Services;
 
 public class MessageService : IMessageService
 {
-    private readonly IAppDbContext _context;
+    private const int MaxPageSize = 100;
 
-    public MessageService(IAppDbContext context)
+    private readonly IAppDbContext _context;
+    private readonly ICurrentUser _currentUser;
+    private readonly TimeProvider _time;
+
+    public MessageService(IAppDbContext context, ICurrentUser currentUser, TimeProvider time)
     {
         _context = context;
+        _currentUser = currentUser;
+        _time = time;
     }
+
+    /// <summary>Group chat is for the group's members only (the owner is a member too).</summary>
+    private async Task EnsureMemberAsync(int groupId, string? userId)
+    {
+        if (!await _context.Groups.AnyAsync(g => g.Id == groupId))
+            throw new NotFoundException("Group not found");
+
+        var isMember = userId != null &&
+            await _context.GroupMembers.AnyAsync(m => m.GroupId == groupId && m.UserId == userId);
+        if (!isMember)
+            throw new ForbiddenException("You are not a member of this group.");
+    }
+
+    private static (int Skip, int Take) ClampPage(int skip, int take) =>
+        (Math.Max(0, skip), Math.Clamp(take, 1, MaxPageSize));
 
     public async Task<MessageReadDto?> CreateMessageAsync(MessageCreateDto dto)
     {
@@ -24,6 +46,8 @@ public class MessageService : IMessageService
                 Console.WriteLine($"Group not found: {dto.GroupId}");
                 return null;
             }
+
+            await EnsureMemberAsync(dto.GroupId, dto.UserId);
 
             var user = await _context.Users.FindAsync(dto.UserId);
             if (user == null)
@@ -54,7 +78,7 @@ public class MessageService : IMessageService
                 DebateRoundId = dto.DebateRoundId,
                 UserId = dto.UserId,
                 Content = dto.Content,
-                SentAt = DateTime.UtcNow
+                SentAt = _time.GetUtcNow().UtcDateTime
             };
 
             _context.Messages.Add(message);
@@ -82,16 +106,20 @@ public class MessageService : IMessageService
 
     public async Task<List<MessageReadDto>> GetGroupMessagesAsync(int groupId, int skip = 0, int take = 50)
     {
-        // Get most recent messages in chronological order (oldest to newest)
-        // Use a subquery to get the latest messages, then order them properly
+        await EnsureMemberAsync(groupId, _currentUser.UserId);
+        (skip, take) = ClampPage(skip, take);
+
+        // Page 0 is the NEWEST messages. skip counts back from the newest; each page is returned
+        // oldest-to-newest so the chat can render it as is.
         var messages = await _context.Messages
             .Include(m => m.User)
             .Include(m => m.Group)
             .Where(m => m.GroupId == groupId)
-            .OrderBy(m => m.SentAt)
+            .OrderByDescending(m => m.SentAt).ThenByDescending(m => m.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync();
+        messages.Reverse();
 
         return messages
             .Select(m => new MessageReadDto
@@ -109,15 +137,25 @@ public class MessageService : IMessageService
 
     public async Task<List<MessageReadDto>> GetDebateMessagesAsync(int debateRoundId, int skip = 0, int take = 50)
     {
-        // Get messages specific to a debate round
+        var debateGroupId = await _context.DebateRounds
+            .Where(d => d.Id == debateRoundId)
+            .Select(d => (int?)d.GroupId)
+            .FirstOrDefaultAsync();
+        if (debateGroupId == null)
+            throw new NotFoundException("Debate not found");
+        await EnsureMemberAsync(debateGroupId.Value, _currentUser.UserId);
+        (skip, take) = ClampPage(skip, take);
+
+        // Newest page first, returned oldest-to-newest (same as the group chat).
         var messages = await _context.Messages
             .Include(m => m.User)
             .Include(m => m.Group)
             .Where(m => m.DebateRoundId == debateRoundId)
-            .OrderBy(m => m.SentAt)
+            .OrderByDescending(m => m.SentAt).ThenByDescending(m => m.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync();
+        messages.Reverse();
 
         return messages
             .Select(m => new MessageReadDto
@@ -142,6 +180,8 @@ public class MessageService : IMessageService
 
         if (message == null)
             return null;
+
+        await EnsureMemberAsync(message.GroupId, _currentUser.UserId);
 
         return new MessageReadDto
         {

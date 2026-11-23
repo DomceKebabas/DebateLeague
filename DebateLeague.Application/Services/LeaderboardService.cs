@@ -14,8 +14,13 @@ public class LeaderboardService : ILeaderboardService
         _context = context;
     }
 
+    private const int MaxTop = 100;
+
+    private static int ClampTop(int top) => Math.Clamp(top, 1, MaxTop);
+
     public async Task<List<LeaderboardEntryDto>> GetGlobalLeaderboardAsync(int top = 100)
     {
+        top = ClampTop(top);
         var users = await _context.Users
             .OrderByDescending(u => u.TotalScore)
             .Take(top)
@@ -37,42 +42,59 @@ public class LeaderboardService : ILeaderboardService
 
     public async Task<List<LeaderboardEntryDto>> GetGroupLeaderboardAsync(int groupId, int top = 100)
     {
-        // Get users who are members of this group
+        top = ClampTop(top);
+
+        // A fixed number of queries, however many members and debates the group has.
         var groupMemberIds = await _context.GroupMembers
             .Where(gm => gm.GroupId == groupId)
             .Select(gm => gm.UserId)
             .ToListAsync();
 
-        // Get debates in this group
         var groupDebateIds = await _context.DebateRounds
             .Where(d => d.GroupId == groupId)
             .Select(d => d.Id)
             .ToListAsync();
 
-        // Calculate group-specific stats
+        var evaluations = await _context.IndividualEvaluations
+            .Where(e => groupMemberIds.Contains(e.UserId) && groupDebateIds.Contains(e.DebateRoundId))
+            .Select(e => new { e.UserId, e.DebateRoundId, e.TotalScore })
+            .ToListAsync();
+
+        // Who was on which side, and how each debate ended.
+        var sides = await _context.TeamMembers
+            .Where(tm => groupMemberIds.Contains(tm.UserId) && groupDebateIds.Contains(tm.Team.DebateRoundId))
+            .Select(tm => new { tm.UserId, tm.Team.DebateRoundId, tm.Team.IsPro })
+            .ToListAsync();
+
+        var results = await _context.AIResults
+            .Where(r => groupDebateIds.Contains(r.DebateRoundId))
+            .Select(r => new { r.DebateRoundId, r.ProScore, r.ConScore })
+            .ToDictionaryAsync(r => r.DebateRoundId);
+
+        var winsByUser = sides
+            .Where(s => results.TryGetValue(s.DebateRoundId, out var r) &&
+                        (s.IsPro ? r.ProScore > r.ConScore : r.ConScore > r.ProScore))
+            .GroupBy(s => s.UserId)
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var usernames = await _context.Users
+            .Where(u => groupMemberIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Username);
+
         var userStats = new List<LeaderboardEntryDto>();
-
-        foreach (var userId in groupMemberIds)
+        foreach (var byUser in evaluations.GroupBy(e => e.UserId))
         {
-            var evaluations = await _context.IndividualEvaluations
-                .Where(e => e.UserId == userId && groupDebateIds.Contains(e.DebateRoundId))
-                .ToListAsync();
-
-            if (!evaluations.Any())
+            if (!usernames.TryGetValue(byUser.Key, out var username))
                 continue;
 
-            var totalScore = evaluations.Sum(e => e.TotalScore);
-            var wins = await CountWinsInGroupAsync(userId, groupDebateIds);
-            var totalDebates = evaluations.Select(e => e.DebateRoundId).Distinct().Count();
-
-            var user = await _context.Users.FindAsync(userId);
-            if (user == null)
-                continue;
+            var totalScore = byUser.Sum(e => e.TotalScore);
+            var wins = winsByUser.GetValueOrDefault(byUser.Key);
+            var totalDebates = byUser.Select(e => e.DebateRoundId).Distinct().Count();
 
             userStats.Add(new LeaderboardEntryDto
             {
-                UserId = userId,
-                Username = user.Username,
+                UserId = byUser.Key,
+                Username = username,
                 TotalScore = totalScore,
                 Wins = wins,
                 Losses = totalDebates - wins,
@@ -82,7 +104,7 @@ public class LeaderboardService : ILeaderboardService
             });
         }
 
-        var rankedStats = userStats
+        return userStats
             .OrderByDescending(s => s.TotalScore)
             .Take(top)
             .Select((s, index) =>
@@ -91,8 +113,6 @@ public class LeaderboardService : ILeaderboardService
                 return s;
             })
             .ToList();
-
-        return rankedStats;
     }
 
     public async Task<UserStatsDto?> GetUserStatsAsync(string userId, int? groupId = null)
@@ -142,36 +162,5 @@ public class LeaderboardService : ILeaderboardService
 
             return rank + 1;
         }
-    }
-
-    private async Task<int> CountWinsInGroupAsync(string userId, List<int> debateIds)
-    {
-        int wins = 0;
-
-        foreach (var debateId in debateIds)
-        {
-            var result = await _context.AIResults
-                .FirstOrDefaultAsync(r => r.DebateRoundId == debateId);
-
-            if (result == null)
-                continue;
-
-            var userTeam = await _context.TeamMembers
-                .Include(tm => tm.Team)
-                .Where(tm => tm.UserId == userId && tm.Team.DebateRoundId == debateId)
-                .Select(tm => tm.Team)
-                .FirstOrDefaultAsync();
-
-            if (userTeam == null)
-                continue;
-
-            var teamWon = (userTeam.IsPro && result.ProScore > result.ConScore) ||
-                         (!userTeam.IsPro && result.ConScore > result.ProScore);
-
-            if (teamWon)
-                wins++;
-        }
-
-        return wins;
     }
 }

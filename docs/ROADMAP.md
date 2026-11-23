@@ -2,7 +2,7 @@
 
 This is the plan for taking DebateLeague to a production release. **Read it at the start of every session.** Update the status, the decision log and the "Next up" section whenever a step lands.
 
-- Last updated: 2026-11-12
+- Last updated: 2026-11-23
 - Approved by the repo owner: 2026-11-12
 
 ## How to work this plan
@@ -22,11 +22,11 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 0 | Secret leak remediation | ✅ Code merged. ⏳ Owner actions pending (see below) | PR #23 (merged) |
 | 1 | Safety net: integration tests and CI | ✅ Merged | PR #24 (merged) |
 | 2 | Architecture | ✅ Done. PR to open and merge | `phase2/architecture` |
-| 3 | Domain debt | Not started | — |
+| 3 | Domain debt | ✅ Done (stacked on `phase2/architecture`). PR to open and merge | `phase3/domain-debt` |
 | 4 | Technical debt and security | Not started | — |
 | 5 | PostgreSQL | Not started | — |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
-| 7 | Testing (continuous) | In progress: 71 tests (domain, application, AI parsing, migration, integration) | — |
+| 7 | Testing (continuous) | In progress: 111 tests (domain, application, AI parsing, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
 
@@ -44,18 +44,9 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 3 (domain debt), on a new branch `phase3/domain-debt` off `main` (or stacked on `phase2/architecture` if it isn't merged yet).
+Phase 4 (technical debt and security), on a new branch `phase4/security` stacked on `phase3/domain-debt` until Phase 2 and 3 are merged.
 
-**Before coding, consult the owner on D7 and D8** (below).
-
-Then, in order:
-1. Turn engine: the missing `.Include`, turn-holder checks, expiry auto-skip. This fixes the `CompleteTurn_*` and `SkipTurn_*` known bugs.
-2. Debate lifecycle: the `Upcoming` → `Active` scheduler in the worker, and removing `OverrideStatusByOwner` **[API change]**.
-3. Arguments: the server derives `IsPro`.
-4. Teams: remove the legacy word-usage endpoint and `OverrideWordsUsed`.
-5. Groups and invitations, including the `JoinGroup_*` known bug.
-6. Messages.
-7. Leaderboard N+1 queries.
+**Before coding, consult the owner on D9, D10 and D11** (below). Phase 4 also closes the 4 remaining `[KnownBugFact]` tests: `OutOfTurnArgument_*`, `CreateDebate_*`, `GroupMembers_*` and `Register_WithEmptyCredentials_*`.
 
 ## Decision log
 
@@ -73,6 +64,8 @@ Then, in order:
 | D3 | Evaluation runner | One in-process `DebateEvaluationWorker`, woken by a `Channel` plus polling. It claims a debate atomically (`AwaitingEvaluation` → `Evaluating`) and writes everything in one `SaveChanges`. No Hangfire, no broker | 2026-11-12 |
 | D4 | Debate statuses | Append `AwaitingEvaluation = 4` and `Evaluating = 5`; the existing values 0–3 are unchanged. A failed evaluation returns the debate to `AwaitingEvaluation` | 2026-11-12 |
 | D5 | Player stats | Keep the counters on `User`, updated exactly once inside the evaluation transaction. Add a recompute command to repair old double-counted data | 2026-11-12 |
+| D7 | Invite-by-username | A pending invitation the invited user accepts (`Invitation.InvitedUserId`, `GET /Invitation/mine`). The user is no longer added directly | 2026-11-23 |
+| D8 | Arguments per debate | One per player per debate, kept. Chosen for short, quick games; multi-round debates are a possible later feature | 2026-11-23 (owner: "whatever makes the game more fun") |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
@@ -81,8 +74,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D7 | 3 | Invite-by-username: add the user directly (current) or create a pending invitation? | A pending invitation the user accepts. |
-| D8 | 3 | One argument per user per debate (current) or one per turn? | Keep one per debate and document it. |
 | D9 | 4 | Auth tokens | A 1-hour access token plus a rotating refresh token in an httpOnly cookie. **[API change] [Schema]** |
 | D10 | 4 | Error response format | RFC 7807 ProblemDetails, keeping a `message` field for the transition. **[API change]** |
 | D11 | 4 | Validation | DataAnnotations (no new dependency), or FluentValidation. |
@@ -156,7 +147,27 @@ Carried over:
 - **Phase 3:** the legacy `DebateRound.OverrideStatusByOwner` (for `PUT /Debate`) and `TeamMember.OverrideWordsUsed` (for `PUT /Team/member/{id}/words`) are to be removed together with those endpoints.
 - **Phase 4:** `OpenAIDebateScorer` silently falls back to mock scores on failure, and there's no limit on evaluation retries.
 
-### Phase 3: domain debt (size M)
+### Phase 3: domain debt (✅ done)
+
+Branch `phase3/domain-debt`, in 5 commits plus the docs/frontend commit. 111 tests (107 pass, 4 known bugs skipped, all verified to fail).
+
+What was done:
+1. **Turn engine:** `TurnService` includes the team, and only the turn holder or the group owner can complete or skip (403 otherwise). A first skip puts the player at the back of their team's line; a second skip forfeits. The worker skips expired turns (`SkipExpiredTurnsAsync`), and an expired turn no longer accepts an argument. When nobody is eligible, the debate is queued for evaluation, or closed if nobody argued. Fixes `CompleteTurn_*` and `SkipTurn_*`.
+2. **Lifecycle:** the worker activates `Upcoming` debates (`ActivateStartedDebatesAsync`). `OverrideStatusByOwner` is gone, and `PUT /Debate/{id}` ignores `status`, validates the date order (400), refuses edits once the debate is over (409), and treats dates without a kind as UTC. **[API change]**
+3. **Arguments (D8):** the server sets the author and `IsPro`; `isPro`, `isAI` and `userId` in the request body are ignored. **[API change]**
+4. **Teams:** only the group owner can create teams (403, 404 for an unknown debate), and only while the debate is `Active`. `DeclineLeadership` returns 400. `PUT /Team/member/{id}/words` and `OverrideWordsUsed` were removed. **[API change]**
+5. **Groups and invitations (D7):** invite-by-username creates a pending invitation (new column `Invitations.InvitedUserId`, migration `InvitationInvitedUser`) that only that user can accept. New endpoint `GET /Invitation/mine`. Listing a group's invitations is owner-only (403, 404). Codes come from `RandomNumberGenerator`. `POST /Group/{id}/join` was removed (fixes `JoinGroup_*`). **[API change] [Schema]**
+6. **Messages:** members only (403, 404), page 0 is the newest messages (returned oldest to newest), and `take` is clamped to 1–100.
+7. **Leaderboard:** the group leaderboard runs a fixed number of queries, and `top` is clamped to 1–100.
+8. **Frontend:** `GroupsScreen` shows pending invitations with an Accept button.
+
+Behavior changes the frontend should know about:
+- The "Create Teams" button now fails with an alert for non-owners ("Only the group owner can create teams."). A follow-up is to show it only to the owner (Phase 6).
+- Invitees must accept an invitation instead of being added at once.
+
+Carried over to Phase 4: service errors still reach the client through each controller's `try/catch` (an out-of-turn argument is still a 500 until the exception handler lands), and the hub methods still don't check membership.
+
+#### Original Phase 3 plan (for reference)
 
 - **Turns:**
   - Include `TeamMember.Team` in `AdvanceToNextTurnAsync`.

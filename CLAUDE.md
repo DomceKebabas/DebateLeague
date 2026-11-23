@@ -58,6 +58,7 @@ debate-league-frontend/      CRA SPA. Screen switching through state in App.js (
 - **JSON** uses camelCase, and enums are serialized as **strings** (`JsonStringEnumConverter`).
 - **CORS** allows only `http://localhost:3000`.
 - **The game flow the frontend uses:** `POST /Debate` → `POST /Debate/{id}/vote` → `POST /Team/debate/{id}/create-teams` → `POST /Turn/debate/{id}/initialize` → `POST /Argument` (completes the turn; the last one queues evaluation). The frontend then waits for `DebateEvaluated`, or polls until the status is `Evaluated`.
+- **Rules since Phase 3:** one argument per player per debate (D8). The server sets the author and the side (`isPro`) of an argument; the request body's `isPro`, `isAI` and `userId` are ignored. Only the group owner creates teams (403 for anyone else), and only while the debate is `Active`. Joining a group needs an invitation: `POST /Invitation/invite-user` creates a pending invitation (D7) that the invited user finds with `GET /Invitation/mine` and accepts with `POST /Invitation/{code}/accept`. `POST /Group/{id}/join` and `PUT /Team/member/{id}/words` no longer exist. Group chat (`/Message/*`) is members-only, and page 0 is the newest messages.
 
 ## Configuration (required before running)
 
@@ -87,7 +88,7 @@ The .NET SDK may not be on PATH on this machine. A user-local SDK is installed a
 # Backend: from the repo root
 dotnet restore DebateLeague.sln
 dotnet build DebateLeague.sln            # expect 0 errors, 2 warnings (CS1998, CS8625)
-dotnet test DebateLeague.sln             # 71 tests, about 10 s; see "Tests" below
+dotnet test DebateLeague.sln             # 111 tests, about 15 s; see "Tests" below
 RUN_KNOWN_BUGS=1 dotnet test DebateLeague.sln --filter "FullyQualifiedName~KnownBugTests"   # should FAIL until fixed
 
 # Database: migrations are NOT applied on startup. Run from DebateLeague.API/ so both commands use the same debate.db
@@ -138,19 +139,14 @@ CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test
 Read these before touching the related code. Don't "fix" them as a side effect of an unrelated change. Raise them instead.
 
 1. **Secrets in git history.** History was rewritten in Phase 0. The 22 old GitHub PR refs still point at the old commits until GitHub Support purges them (see the roadmap's owner actions).
-2. **`TurnService.AdvanceToNextTurnAsync` reads `lastTurn.TeamMember.Team` without `.Include`.** It only works through `POST /Argument` because the EF change tracker already holds the Team. `POST /api/Turn/{id}/complete` and `/skip` return **500 NullReferenceException** (Phase 3).
+2. **Turn engine (fixed in Phase 3, read before changing it).** `TurnService` owns the turn rules: only the holder or the group owner may complete or skip; a first skip sends a player to the back of their team's line, a second skip forfeits; an expired turn counts as a skip (the worker does it via `SkipExpiredTurnsAsync`, and `IsUsersTurnAsync` is false once a turn has expired); when nobody is eligible any more the debate is queued for evaluation, or closed if nobody argued. `ArgumentService` still completes the turn after an argument.
 3. **Service exceptions become 500s.** Services throw `InvalidOperationException` or `DomainException` (for example "not your turn" or a word limit), and there is no exception handler yet. In Development the stack trace is returned to the client. The controllers' `try/catch` blocks are kept until the Phase 4 handler replaces them.
-4. **Authorization gaps** (Phases 3–4):
+4. **Authorization gaps** (Phase 4; Phase 3 closed turns, team creation, `/Group/{id}/join`, invitation listing and group chat):
    - Any user can create a debate in any group.
-   - Any user can complete or skip anyone's turn, or set any member's word usage.
-   - `POST /Group/{id}/join` bypasses invitations.
    - `GET /Group/{id}`, `/members`, `/Debate/*` and `/Argument/{id}` are anonymous.
-   - Invitation codes are listable by any authenticated user.
    - Hub methods (`SendMessageToGroup`, `JoinGroup`, `BroadcastDebateResults`) don't check membership.
 5. **No input validation.** Registering with an empty username, email and password succeeds (Phase 4).
-6. **Status lifecycle.**
-   - Nothing moves a debate from `Upcoming` to `Active` (Phase 3).
-   - `PUT /Debate/{id}` can still set any status through `OverrideStatusByOwner` (legacy, removed in Phase 3).
+6. **Status lifecycle (fixed in Phase 3).** The worker moves `Upcoming` debates to `Active` when their start date arrives. `PUT /Debate/{id}` ignores the `status` field (it stays in the DTO for compatibility), changes only topic and dates, and returns 409 once the debate is over. Status changes only through the `DebateRound` methods.
 7. **Evaluation edge cases** (Phase 4):
    - If OpenAI fails, `OpenAIDebateScorer` silently falls back to mock scores.
    - A debate whose evaluation keeps throwing is retried every poll forever; there's no attempt limit yet.
