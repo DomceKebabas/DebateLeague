@@ -1,0 +1,17 @@
+<Project>
+  <!-- Settings shared by every project in the solution. -->
+  <PropertyGroup>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Known and accepted for now: SQLitePCLRaw.lib.e_sqlite3 2.1.10 bundles a SQLite older than 3.50.2.
+      SQLite is only used for local development and tests (production is PostgreSQL, decision A3, Phase 5).
+      Upgrading the native library makes SQLite reject the double-quoted column names in the applied
+      migration 20251117172233_SyncDatabaseSchema, so fresh databases cannot be built. That migration is
+      replaced when Phase 5 resets to one Postgres baseline (decision D12). Remove this line then.
+    -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-2m69-gcr7-jv3q" />
+  </ItemGroup>
+</Project>

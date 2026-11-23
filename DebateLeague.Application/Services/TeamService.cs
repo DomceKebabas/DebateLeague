@@ -86,10 +86,10 @@ public class TeamService : ITeamService
             await _context.SaveChangesAsync();
 
             // Add PRO members
-            await AddTeamMembersAsync(proTeam.Id, proVoters);
+            AddTeamMembers(proTeam.Id, proVoters);
 
             // Add CON members
-            await AddTeamMembersAsync(conTeam.Id, conVoters);
+            AddTeamMembers(conTeam.Id, conVoters);
 
             await _context.SaveChangesAsync();
 
@@ -222,7 +222,7 @@ public class TeamService : ITeamService
         return true;
     }
 
-    private async Task AddTeamMembersAsync(int teamId, List<Vote> voters)
+    private void AddTeamMembers(int teamId, List<Vote> voters)
     {
         if (!voters.Any()) return;
 

@@ -1,8 +1,34 @@
 @DebateLeague.API_HostAddress = http://localhost:5024
 
-GET {{DebateLeague.API_HostAddress}}/weatherforecast/
-Accept: application/json
+### Liveness and readiness
+GET {{DebateLeague.API_HostAddress}}/health/live
 
 ###
+GET {{DebateLeague.API_HostAddress}}/health/ready
 
+### Register (password: at least 8 characters). The response holds the access token.
+POST {{DebateLeague.API_HostAddress}}/api/Auth/register
+Content-Type: application/json
 
+{
+  "username": "demo",
+  "email": "demo@example.com",
+  "password": "Correct-Horse-1"
+}
+
+### Log in
+POST {{DebateLeague.API_HostAddress}}/api/Auth/login
+Content-Type: application/json
+
+{
+  "email": "demo@example.com",
+  "password": "Correct-Horse-1"
+}
+
+### Who am I? Paste the access token from the login response.
+GET {{DebateLeague.API_HostAddress}}/api/Auth/me
+Authorization: Bearer {{token}}
+
+### My groups
+GET {{DebateLeague.API_HostAddress}}/api/Group
+Authorization: Bearer {{token}}

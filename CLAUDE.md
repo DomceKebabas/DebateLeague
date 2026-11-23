@@ -62,7 +62,7 @@ debate-league-frontend/      CRA SPA. Screen switching through state in App.js (
 
 ## Configuration (required before running)
 
-`DebateLeague.API/appsettings.json` is committed and holds **non-secret settings only**: logging, `JWT:Issuer`/`Audience`, `FeatureFlags`, and `OpenAI:Model`. **Never put secrets in it**, because `.gitignore` explicitly un-ignores it.
+`DebateLeague.API/appsettings.json` is committed and holds **non-secret settings only**: logging, `JWT:Issuer`/`Audience`, `Cors:AllowedOrigins`, `RateLimiting:AuthPermitPerMinute`, `FeatureFlags`, and `OpenAI:Model`. **Never put secrets in it**, because `.gitignore` explicitly un-ignores it.
 
 The two secrets are bound to typed options (`Infrastructure/Options/JwtOptions.cs`, `OpenAIOptions.cs`) and validated at startup with `ValidateOnStart`:
 
@@ -77,6 +77,7 @@ The two secrets are bound to typed options (`Infrastructure/Options/JwtOptions.c
 - `Evaluation:PollIntervalSeconds` (default 30) sets how often the worker polls.
 - With `EnableAIEvaluation=false`, evaluation uses `MockDebateScorer`: PRO 650, CON 550, and per-user scores from a stable hash. It's fully deterministic; use it for local development and tests.
 - Secret scanning: `.github/workflows/secret-scan.yml` runs gitleaks on full history. To run it locally as well: `pip install pre-commit && pre-commit install`.
+- Production: set `Cors__AllowedOrigins__0` (and `__1`, ...) to the frontend's origin, and `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` behind a reverse proxy (the rate limiter and HTTPS redirect need the real client IP and scheme). `JWT:AccessTokenMinutes` (default 60) sets the access-token lifetime; refresh tokens last 14 days.
 - Frontend: `REACT_APP_API_URL` (default `http://localhost:5024/api`) and `REACT_APP_HUB_URL` (default `http://localhost:5024/chathub`).
 
 ## Build, run, test
@@ -88,8 +89,7 @@ The .NET SDK may not be on PATH on this machine. A user-local SDK is installed a
 # Backend: from the repo root
 dotnet restore DebateLeague.sln
 dotnet build DebateLeague.sln            # expect 0 errors, 2 warnings (CS1998, CS8625)
-dotnet test DebateLeague.sln             # 111 tests, about 15 s; see "Tests" below
-RUN_KNOWN_BUGS=1 dotnet test DebateLeague.sln --filter "FullyQualifiedName~KnownBugTests"   # should FAIL until fixed
+dotnet test DebateLeague.sln             # 164 tests, about 25 s; see "Tests" below
 
 # Database: migrations are NOT applied on startup. Run from DebateLeague.API/ so both commands use the same debate.db
 cd DebateLeague.API
@@ -130,7 +130,7 @@ CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test
   - `AuthTests` and `GameFlowTests` pin working behavior and must stay green.
   - `EvaluationPipelineTests` covers exactly-once evaluation, concurrent claims, owner-only requests, expiry, crash recovery and the stats recompute.
   - `MigrationTests` upgrades a database that already contains data.
-- `KnownBugTests` assert the *correct* behavior for confirmed bugs, and are marked `[KnownBugFact("…", "Phase N")]`. They are skipped by default; `RUN_KNOWN_BUGS=1` runs them, and they fail today. **When you fix one, change it to `[Fact]` and move it to the matching test class.**
+- There are no open known-bug tests. When you confirm a bug, write a test that asserts the *correct* behavior and mark it `[KnownBugFact("…", "Phase N")]` (skipped by default; `RUN_KNOWN_BUGS=1` runs it and it fails). **When you fix it, change it to `[Fact]` and move it to the matching test class.**
 - Evaluation happens in the background worker, so wait with `WaitForStatusAsync`, never a fixed sleep.
 - CI (`.github/workflows/ci.yml`) runs the backend build and tests and the frontend build on every PR. `secret-scan.yml` runs gitleaks.
 
@@ -140,32 +140,25 @@ Read these before touching the related code. Don't "fix" them as a side effect o
 
 1. **Secrets in git history.** History was rewritten in Phase 0. The 22 old GitHub PR refs still point at the old commits until GitHub Support purges them (see the roadmap's owner actions).
 2. **Turn engine (fixed in Phase 3, read before changing it).** `TurnService` owns the turn rules: only the holder or the group owner may complete or skip; a first skip sends a player to the back of their team's line, a second skip forfeits; an expired turn counts as a skip (the worker does it via `SkipExpiredTurnsAsync`, and `IsUsersTurnAsync` is false once a turn has expired); when nobody is eligible any more the debate is queued for evaluation, or closed if nobody argued. `ArgumentService` still completes the turn after an argument.
-3. **Service exceptions become 500s.** Services throw `InvalidOperationException` or `DomainException` (for example "not your turn" or a word limit), and there is no exception handler yet. In Development the stack trace is returned to the client. The controllers' `try/catch` blocks are kept until the Phase 4 handler replaces them.
-4. **Authorization gaps** (Phase 4; Phase 3 closed turns, team creation, `/Group/{id}/join`, invitation listing and group chat):
-   - Any user can create a debate in any group.
-   - `GET /Group/{id}`, `/members`, `/Debate/*` and `/Argument/{id}` are anonymous.
-   - Hub methods (`SendMessageToGroup`, `JoinGroup`, `BroadcastDebateResults`) don't check membership.
-5. **No input validation.** Registering with an empty username, email and password succeeds (Phase 4).
+3. **Errors (Phase 4, D10).** Services throw `DomainException` (or `NotFoundException`, `ForbiddenException`, `ConflictException`) and `API/Errors/ApiExceptionHandler` turns them into 400/404/403/409 `application/problem+json`, with the text also in a `message` field for the frontend. Anything else is a 500 with no internals outside Development. Controllers should not catch domain exceptions. Responses written by hand as `{ message }` still exist for simple "not found" cases.
+4. **Authorization (Phase 4).** `Application/Services/GroupAccess` holds the membership and ownership rules, and services call it with `ICurrentUser`. Everything under a group (group, members, debates, votes, arguments, results, teams, turns, messages) needs a token and membership; creating a debate and creating teams need ownership. The hub checks membership before joining or speaking, and its client-callable broadcast methods are gone. There are no ASP.NET authorization policy classes: the checks live in the services on purpose, so they are testable without HTTP.
+5. **Validation (Phase 4, D11).** Input DTOs carry DataAnnotations and invalid input is a 400 `ValidationProblemDetails`. Passwords need 8+ characters, usernames 3–30. `groupId` is an int but the JSON still accepts `"5"`. Emails are compared case-insensitively and stored lower-cased.
 6. **Status lifecycle (fixed in Phase 3).** The worker moves `Upcoming` debates to `Active` when their start date arrives. `PUT /Debate/{id}` ignores the `status` field (it stays in the DTO for compatibility), changes only topic and dates, and returns 409 once the debate is over. Status changes only through the `DebateRound` methods.
-7. **Evaluation edge cases** (Phase 4):
-   - If OpenAI fails, `OpenAIDebateScorer` silently falls back to mock scores.
-   - A debate whose evaluation keeps throwing is retried every poll forever; there's no attempt limit yet.
+7. **Evaluation edge cases.**
+   - `OpenAIDebateScorer` retries 3 times with a timeout and JSON mode, then throws; it never substitutes mock scores. Player text goes into escaped, tagged blocks (`EvaluationPrompts`).
+   - The worker gives up on a debate after 5 failed evaluations (until the app restarts). A debate left in that state needs a look at the logs.
    - Crash recovery (`RecoverInterruptedAsync`) assumes a single instance (D15).
-8. **Hard-coded values.** The SQLite connection `Data Source=debate.db` (relative to the working directory) is in `Infrastructure/DependencyInjection.cs` and `DebateDbContextFactory`. The CORS origin is also hard-coded.
-9. **Legacy vulnerable packages** (Phase 4):
-   - `Microsoft.AspNetCore.SignalR` 1.2.0 in the API project (SignalR is already in the shared framework) pulls in a vulnerable `Http.Connections` 1.2.0 and `Newtonsoft.Json` 11.0.2.
-   - `SQLitePCLRaw.lib.e_sqlite3` 2.1.10 is also flagged.
-   - Check with `dotnet list DebateLeague.sln package --vulnerable --include-transitive`.
+8. **Hard-coded values.** The SQLite connection `Data Source=debate.db` (relative to the working directory) is in `Infrastructure/DependencyInjection.cs` and `DebateDbContextFactory` (Phase 5). CORS origins now come from configuration.
+9. **Packages and build (Phase 4).** NuGet versions live in `Directory.Packages.props` (central package management), and `Directory.Build.props` turns warnings into errors. The legacy `Microsoft.AspNetCore.SignalR` 1.2.0 package is gone. One advisory is **suppressed on purpose** (`NuGetAuditSuppress` in `Directory.Build.props`): `SQLitePCLRaw.lib.e_sqlite3` 2.1.10 (SQLite only runs locally and in tests). Upgrading it breaks the applied migration `SyncDatabaseSchema`, whose raw rebuild of `Messages` uses a column name that SQLite 3.50+ rejects; Phase 5's baseline reset removes both.
 10. **Frontend** (Phase 6):
     - `App.test.js` is CRA boilerplate and fails.
     - Three Tailwind versions are installed at once, so about 320 kB of gzipped CSS ships.
-    - The JWT is kept in `sessionStorage`.
+    - The access token is kept in `sessionStorage` (one account per tab); the refresh token is an httpOnly cookie named `dl_rt_<userId>`, so several accounts can be signed in at once. `services/api.js` refreshes on a 401 and retries once.
 11. **Line endings.** The repo mixes CRLF and LF files, and `core.autocrlf=true`. Git Bash `sed -i` silently converts CRLF to LF, which turns a 3-line change into a whole-file diff.
     - Edit existing files with the Edit tool, or with Python reading and writing **bytes**.
     - Check `git diff --cached --numstat` before committing.
 12. **Leftovers.**
-    - Logging is still `Console.WriteLine` with emojis in most services. `MessageController` logs message contents (Phase 4).
-    - `DebateLeague.API.http` targets `/weatherforecast`.
+    - Logging uses `ILogger` everywhere except the `recompute-stats` command's console output. Do not log message contents.
     - Some comments are in Lithuanian ("PATAISYTA" = "fixed").
 
 ## Rules
