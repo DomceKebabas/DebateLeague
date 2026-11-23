@@ -54,21 +54,4 @@ public class TeamMember
         WordsUsed = Math.Max(0, WordsUsed - words);
         Team.SetTotalWordsUsed(Math.Max(0, Team.TotalWordsUsed - words));
     }
-
-    /// <summary>
-    /// Legacy: backs PUT /api/Team/member/{id}/words, which Phase 3 removes (word usage will
-    /// only change through arguments). Requires all of the team's members to be loaded.
-    /// </summary>
-    public void OverrideWordsUsed(int wordsUsed)
-    {
-        if (wordsUsed < 0 || wordsUsed > WordsAllocated)
-            throw new DomainException($"Words used must be between 0 and {WordsAllocated}.");
-
-        var teamTotal = Team.Members.Where(m => m.Id != Id).Sum(m => m.WordsUsed) + wordsUsed;
-        if (teamTotal > Team.WordLimit)
-            throw new DomainException($"Team word limit of {Team.WordLimit} would be exceeded.");
-
-        WordsUsed = wordsUsed;
-        Team.SetTotalWordsUsed(teamTotal);
-    }
 }

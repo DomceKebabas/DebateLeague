@@ -1,4 +1,5 @@
-﻿using DebateLeague.Application.Interfaces;
+using DebateLeague.Application.Interfaces;
+using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,6 +26,14 @@ public class TeamController : ControllerBase
         {
             var teams = await _teamService.CreateTeamsFromVotesAsync(debateId);
             return Ok(teams);
+        }
+        catch (ForbiddenException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
+        }
+        catch (NotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
         }
         catch (InvalidOperationException ex)
         {
@@ -64,26 +73,22 @@ public class TeamController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized();
 
-        var success = await _teamService.DeclineLeadershipAsync(teamId, userId);
-        
+        bool success;
+        try
+        {
+            success = await _teamService.DeclineLeadershipAsync(teamId, userId);
+        }
+        catch (DomainException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+
         if (!success)
             return BadRequest(new { message = "Failed to decline leadership" });
 
         return Ok(new { message = "Leadership transferred successfully" });
     }
 
-    [HttpPut("member/{memberId}/words")]
-    [Authorize]
-    public async Task<IActionResult> UpdateWordUsage(int memberId, [FromBody] WordUsageUpdate update)
-    {
-        var success = await _teamService.UpdateWordUsageAsync(memberId, update.WordsUsed);
-        
-        if (!success)
-            return BadRequest(new { message = "Failed to update word usage. May exceed limits." });
-
-        return Ok(new { message = "Word usage updated" });
-    }
-    
     [HttpGet("debate/{debateId}/can-create")]
     [Authorize]
     public async Task<IActionResult> CanCreateTeams(int debateId)
@@ -98,9 +103,4 @@ public class TeamController : ControllerBase
             return BadRequest(new { canCreate = false, message = ex.Message });
         }
     }
-}
-
-public class WordUsageUpdate
-{
-    public int WordsUsed { get; set; }
 }

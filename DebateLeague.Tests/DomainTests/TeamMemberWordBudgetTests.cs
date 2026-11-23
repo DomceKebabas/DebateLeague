@@ -88,17 +88,4 @@ public class TeamMemberWordBudgetTests
         Assert.Equal(0, a.WordsUsed);
         Assert.Equal(0, team.TotalWordsUsed);
     }
-
-    [Fact]
-    public void OverrideWordsUsed_RecomputesTeamTotalFromAllMembers()
-    {
-        var (team, a, b) = NewTeam();
-        a.SpendWords(100);
-        b.SpendWords(50);
-
-        a.OverrideWordsUsed(200);
-
-        Assert.Equal(200, a.WordsUsed);
-        Assert.Equal(250, team.TotalWordsUsed);
-    }
 }
