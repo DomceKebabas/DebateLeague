@@ -46,7 +46,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 Phase 5 (PostgreSQL), on a new branch `phase5/postgres` stacked on `phase4/security` until the earlier phases are merged.
 
-**Before coding, consult the owner on D12** (below). Phase 5 also removes the `NuGetAuditSuppress` in `Directory.Build.props` and the SQLite-only migrations (see Phase 4's carried-over list).
+D12 is decided (one Postgres baseline). Phase 5 also removes the `NuGetAuditSuppress` in `Directory.Build.props` and the SQLite-only migrations (see Phase 4's carried-over list).
 
 ## Decision log
 
@@ -67,6 +67,7 @@ Phase 5 (PostgreSQL), on a new branch `phase5/postgres` stacked on `phase4/secur
 | D7 | Invite-by-username | A pending invitation the invited user accepts (`Invitation.InvitedUserId`, `GET /Invitation/mine`). The user is no longer added directly | 2026-11-23 |
 | D8 | Arguments per debate | One per player per debate, kept. Chosen for short, quick games; multi-round debates are a possible later feature | 2026-11-23 (owner: "whatever makes the game more fun") |
 | D9 | Auth tokens | A 1-hour access token (`JWT:AccessTokenMinutes`) plus a rotating refresh token in an httpOnly cookie, one cookie per user (`dl_rt_<userId>`) so several accounts can share a browser. Hashed in the new `RefreshTokens` table. Reuse of an old token after 30 s ends all of that user's sessions | 2026-11-24 |
+| D12 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`; the SQLite migrations (including the broken `SyncDatabaseSchema`) are deleted. No production data is kept, and existing local `debate.db` files are recreated | 2026-11-24 |
 | D10 | Error format | RFC 7807 ProblemDetails from one `IExceptionHandler`, with a `message` field kept for the frontend | 2026-11-24 |
 | D11 | Validation | DataAnnotations on the input DTOs, no new dependency | 2026-11-24 |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
@@ -77,7 +78,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D12 | 5 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`, assuming no production data to keep. |
 | D13 | 6 | API types in the frontend | Generate them from OpenAPI with `openapi-typescript`. |
 | D14 | 8 | Hosting platform, when ready | Open (see A2). |
 | D15 | 8 | SignalR scale-out | A single instance first. A Redis backplane or Azure SignalR only when going multi-instance. |
