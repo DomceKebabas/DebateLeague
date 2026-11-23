@@ -56,13 +56,13 @@ public class TurnService : ITurnService
             .ToListAsync();
 
         if (teams.Count != 2)
-            throw new InvalidOperationException("There can only be 2 teams");
+            throw new DomainException("There can only be 2 teams");
 
         var proTeam = teams.First(t => t.IsPro);
         var firstMember = proTeam.Members.FirstOrDefault(m => m.IsLeader);
 
         if (firstMember == null)
-            throw new InvalidOperationException("Pro team must have a leader to start the debate");
+            throw new DomainException("Pro team must have a leader to start the debate");
 
         var now = Now;
         var firstTurn = new Turn

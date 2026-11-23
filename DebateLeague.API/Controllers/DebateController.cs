@@ -1,6 +1,5 @@
 ﻿using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
-using DebateLeague.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -67,19 +66,7 @@ public class DebateController : ControllerBase
         if (string.IsNullOrEmpty(userId))
             return Unauthorized(new { message = "Invalid token" });
 
-        DebateRoundReadDto? debate;
-        try
-        {
-            debate = await _debateService.UpdateDebateAsync(id, dto, userId);
-        }
-        catch (ConflictException ex)
-        {
-            return Conflict(new { message = ex.Message });
-        }
-        catch (DomainException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+        var debate = await _debateService.UpdateDebateAsync(id, dto, userId);
 
         if (debate == null)
             return NotFound(new { message = "Debate not found or you don't have permission" });

@@ -1,11 +1,13 @@
 using System.Text;
 using DebateLeague.API.Auth;
+using DebateLeague.API.Errors;
 using DebateLeague.API.Hubs;
 using DebateLeague.Application;
 using DebateLeague.Infrastructure.Options;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -33,7 +35,34 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Errors (decision D10): one exception handler -> RFC 7807 ProblemDetails, plus a `message` field
+// so the current frontend keeps working.
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        ApiExceptionHandler.Decorate(context.ProblemDetails, context.HttpContext);
+    };
+});
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // Validation failures: the standard ValidationProblemDetails, with the first error as `message`.
+        var defaultFactory = options.InvalidModelStateResponseFactory;
+        options.InvalidModelStateResponseFactory = context =>
+        {
+            var result = defaultFactory(context);
+            if (result is ObjectResult { Value: ValidationProblemDetails problem })
+            {
+                problem.Extensions["message"] = context.ModelState.Values
+                    .SelectMany(v => v.Errors).Select(e => e.ErrorMessage)
+                    .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? problem.Title;
+            }
+            return result;
+        };
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
@@ -139,6 +168,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 app.UseCors("AllowReactApp");
 app.UseHttpsRedirection();
 app.UseAuthentication();

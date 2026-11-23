@@ -24,18 +24,6 @@ public class KnownBugTests : IClassFixture<DebateLeagueApiFactory>
 
     // ---------- Error handling and authorization (Phase 4) ----------
 
-    [KnownBugFact("Service rule violations throw InvalidOperationException with no exception handler, so 'not your turn' becomes a 500",
-        "Phase 4")]
-    public async Task OutOfTurnArgument_Returns4xx_Not500()
-    {
-        var (_, con, debate) = await _api.SetUpTwoPlayerDebateAsync();
-
-        var response = await _api.SubmitArgumentAsync(con, debate.Id, "Out of turn.", isPro: false);
-
-        Assert.True(ApiDriver.IsClientError(response.StatusCode),
-            $"expected 4xx, got {(int)response.StatusCode}: {ApiDriver.Truncate(await response.Content.ReadAsStringAsync())}");
-    }
-
     [KnownBugFact("Any user can create a debate in a group they don't own", "Phase 4")]
     public async Task CreateDebate_InGroupTheUserDoesNotOwn_IsForbidden()
     {

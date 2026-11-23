@@ -2,6 +2,7 @@
 using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.Interfaces;
 using DebateLeague.Domain.Entities;
+using DebateLeague.Domain.Exceptions;
 using DebateLeague.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,7 +43,7 @@ public class ArgumentService : IArgumentService
         var isUsersTurn = await _turnService.IsUsersTurnAsync(dto.DebateRoundId, dto.UserId ?? string.Empty);
         if (!isUsersTurn)
         {
-            throw new InvalidOperationException("It's not your turn to submit an argument");
+            throw new DomainException("It's not your turn to submit an argument");
         }
 
         var existingArgument = await _context.Arguments
@@ -51,7 +52,7 @@ public class ArgumentService : IArgumentService
                 a.UserId == dto.UserId);
 
         if (existingArgument != null)
-            throw new InvalidOperationException("You have already submitted your argument for this debate");
+            throw new DomainException("You have already submitted your argument for this debate");
 
         var teamMember = await _context.TeamMembers
             .Include(tm => tm.Team)
@@ -60,7 +61,7 @@ public class ArgumentService : IArgumentService
                 tm.Team.DebateRoundId == dto.DebateRoundId);
 
         if (teamMember == null)
-            throw new InvalidOperationException("You are not part of this debate");
+            throw new DomainException("You are not part of this debate");
 
         // Enforces the personal and team word budgets (throws DomainException if exceeded).
         teamMember.SpendWords(CountWords(dto.Content));
@@ -169,7 +170,7 @@ public class ArgumentService : IArgumentService
         var isUsersTurn = await _turnService.IsUsersTurnAsync(argument.DebateRoundId, userId);
         if (!isUsersTurn)
         {
-            throw new InvalidOperationException("You can only update your argument during your turn");
+            throw new DomainException("You can only update your argument during your turn");
         }
 
         var teamMember = await _context.TeamMembers
@@ -179,7 +180,7 @@ public class ArgumentService : IArgumentService
                 tm.Team.DebateRoundId == argument.DebateRoundId);
 
         if (teamMember == null)
-            throw new InvalidOperationException("You are not part of this debate");
+            throw new DomainException("You are not part of this debate");
 
         // Validates both budgets before changing anything (throws DomainException if exceeded).
         teamMember.ReplaceWords(CountWords(argument.Content), CountWords(dto.Content));
@@ -214,7 +215,7 @@ public class ArgumentService : IArgumentService
         var isUsersTurn = await _turnService.IsUsersTurnAsync(argument.DebateRoundId, userId);
         if (!isUsersTurn)
         {
-            throw new InvalidOperationException("You can only delete your argument during your turn");
+            throw new DomainException("You can only delete your argument during your turn");
         }
 
         var teamMember = await _context.TeamMembers

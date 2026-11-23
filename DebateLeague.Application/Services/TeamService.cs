@@ -47,7 +47,7 @@ public class TeamService : ITeamService
             // Validate team creation requirements
             var (canCreate, message) = await CanCreateTeamsAsync(debateId);
             if (!canCreate)
-                throw new InvalidOperationException(message);
+                throw new DomainException(message);
 
             // Get all votes for this debate
             var votes = await _context.Votes
@@ -56,7 +56,7 @@ public class TeamService : ITeamService
                 .ToListAsync();
 
             if (!votes.Any())
-                throw new InvalidOperationException("No votes found for this debate");
+                throw new DomainException("No votes found for this debate");
 
             // Separate PRO and CON voters
             var proVoters = votes.Where(v => v.IsPro).ToList();
@@ -107,7 +107,7 @@ public class TeamService : ITeamService
                 return await GetDebateTeamsAsync(debateId);
 
             // If still no teams, something else went wrong
-            throw new InvalidOperationException("Failed to create teams due to a database error", ex);
+            throw new DomainException("Failed to create teams due to a database error");
         }
     }
 
