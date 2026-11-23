@@ -112,9 +112,7 @@ public class DebateService : IDebateService
 
     public async Task<DebateRoundReadDto?> CreateDebateAsync(DebateRoundCreateDto dto)
     {
-        // Validate GroupId format
-        if (!int.TryParse(dto.GroupId, out int groupId))
-            return null;
+        var groupId = dto.GroupId;
 
         var group = await _context.Groups.FindAsync(groupId);
         if (group == null)

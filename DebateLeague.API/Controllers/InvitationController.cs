@@ -3,6 +3,8 @@ using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
+using System.ComponentModel.DataAnnotations;
+
 namespace DebateLeague.API.Controllers;
 
 [ApiController]
@@ -104,6 +106,9 @@ public class InvitationController : ControllerBase
 
 public class InviteUserRequest
 {
+    [Range(1, int.MaxValue)]
     public int GroupId { get; set; }
+
+    [Required, StringLength(30)]
     public string Username { get; set; } = string.Empty;
 }
