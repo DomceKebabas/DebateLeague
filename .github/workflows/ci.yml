@@ -30,7 +30,7 @@ jobs:
         run: dotnet build DebateLeague.sln --configuration Release --no-restore
 
       - name: Test
-        # Integration tests boot the API in-process against a temp SQLite DB with mock AI.
+        # Integration tests boot the API in-process against PostgreSQL (Testcontainers) with mock AI.
         # Known-bug tests are skipped unless RUN_KNOWN_BUGS=1.
         run: >
           dotnet test DebateLeague.sln --configuration Release --no-build
@@ -71,3 +71,65 @@ jobs:
 
       - name: Build (typecheck and bundle)
         run: npm run build
+
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: debateleague
+          POSTGRES_PASSWORD: debateleague_ci
+          POSTGRES_DB: debateleague
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U debateleague"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Used by the migration step below and by playwright.config.ts (which starts the API with it).
+      E2E_DB_CONNECTION: Host=localhost;Port=5432;Database=debateleague;Username=debateleague;Password=debateleague_ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: debate-league-frontend/package-lock.json
+
+      - name: Apply database migrations
+        # Migrations are never applied at app start; CD will use a migration bundle.
+        run: |
+          dotnet tool restore
+          dotnet ef database update --project DebateLeague.Infrastructure --startup-project DebateLeague.API
+        env:
+          ConnectionStrings__Default: ${{ env.E2E_DB_CONNECTION }}
+
+      - name: Install frontend dependencies
+        working-directory: debate-league-frontend
+        run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: debate-league-frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run end-to-end tests
+        working-directory: debate-league-frontend
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            debate-league-frontend/playwright-report/
+            debate-league-frontend/test-results/

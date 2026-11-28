@@ -114,6 +114,7 @@ npm ci
 npm run dev                              # http://localhost:3000 (strict port: CORS allows only this)
 npm run build                            # typecheck + bundle to build/
 npm run lint && npm run typecheck && npm test   # Vitest; lint has warnings, no errors
+npm run test:e2e                         # Playwright; see "End-to-end tests" below
 ```
 
 ## Tests
@@ -137,7 +138,8 @@ npm run lint && npm run typecheck && npm test   # Vitest; lint has warnings, no 
   - `ConcurrencyTests` covers the `xmin` optimistic-concurrency tokens and their 409.
 - There are no open known-bug tests. When you confirm a bug, write a test that asserts the *correct* behavior and mark it `[KnownBugFact("…", "Phase N")]` (skipped by default; `RUN_KNOWN_BUGS=1` runs it and it fails). **When you fix it, change it to `[Fact]` and move it to the matching test class.**
 - Evaluation happens in the background worker, so wait with `WaitForStatusAsync`, never a fixed sleep.
-- CI (`.github/workflows/ci.yml`) runs the backend build and tests and the frontend build on every PR. `secret-scan.yml` runs gitleaks.
+- **End-to-end tests** (`debate-league-frontend/e2e/`, Playwright, Chromium): two browser contexts play one full debate (sign-up, invitation link, votes, teams, arguments, AI result through the mock scorer, leaderboard), plus the invalid-invite and login-redirect flows. `playwright.config.ts` starts Vite and the API itself (throwaway JWT key, mock AI, 1 s worker poll); you only need PostgreSQL with the migrations applied (`docker compose up -d db`, then the `dotnet ef database update` command above). `E2E_DB_CONNECTION` overrides the connection string; the first run needs `npx playwright install chromium`. Every test registers uniquely named users, so it does not depend on existing data. Use role/label selectors (the accessibility labels are part of the contract).
+- CI (`.github/workflows/ci.yml`) runs the backend build and tests, the frontend lint, tests and build, and the Playwright suite (service container PostgreSQL) on every PR. `secret-scan.yml` runs gitleaks.
 
 ## Known fragile areas (verified by running the app; updated after Phase 2)
 

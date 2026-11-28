@@ -48,7 +48,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 Phase 6 is merged (#29). The polish branch `phase6/frontend-polish` adds what the main PR left out: client-side sign-up rules (`utils/validation.ts`, mirrors the DTO attributes), toasts instead of `alert()`, an error boundary, a first accessibility pass (labels, dialog roles, Escape to close, live regions) and a fix for Tailwind v4 dropping `bg-opacity-*` (the modal overlays were opaque after the migration).
 
-Still open in Phase 6: **Playwright end-to-end tests** (new dev dependency, ask the owner first; the plan is two browser contexts playing one debate on the compose stack, run in CI) and MSW for component tests (also a new dependency). Not yet checked: a forced SignalR reconnect, two real browser sessions, and a visual review of every screen after the Tailwind v4 move (utility renames such as `shadow` and `rounded` keep working, but nobody has compared screens side by side).
+Playwright end-to-end tests are on branch `phase6/e2e` (owner approved the dependency 2026-11-28): two browser contexts play one full debate against the real API on PostgreSQL, plus two smaller flows, and CI has an `e2e` job. Still open: MSW for component tests (a new dependency, ask first). Not yet checked: a forced SignalR reconnect, two real browser sessions, and a visual review of every screen after the Tailwind v4 move (utility renames such as `shadow` and `rounded` keep working, but nobody has compared screens side by side).
 
 After that the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle` migration step, Dependabot, branch protection; needs D14 and D15 from the owner), then Phase 9 (release checklist). Phase 7 (testing) continues throughout.
 
