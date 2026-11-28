@@ -1,4 +1,5 @@
-﻿using DebateLeague.Application.DTOs.Group;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Group;
 using DebateLeague.Application.DTOs.GroupMember;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -21,6 +22,7 @@ public class GroupController : ControllerBase
 
     [HttpGet]
     [Authorize]
+    [ProducesResponseType<List<GroupReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAllGroups()
     {
         var userId = _currentUser.UserId;
@@ -30,6 +32,7 @@ public class GroupController : ControllerBase
 
     [HttpGet("{id}")]
     [Authorize]
+    [ProducesResponseType<GroupReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGroupById(int id)
     {
         var group = await _groupService.GetGroupByIdAsync(id, _currentUser.UserId);
@@ -42,6 +45,7 @@ public class GroupController : ControllerBase
     
     [HttpPost]
     [Authorize]
+    [ProducesResponseType<GroupReadDto>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateGroup([FromBody] GroupCreateDto dto)
     {
         if (!ModelState.IsValid)
@@ -64,6 +68,7 @@ public class GroupController : ControllerBase
 
     [HttpPut("{id}")]
     [Authorize]
+    [ProducesResponseType<GroupReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateGroup(int id, [FromBody] GroupUpdateDto dto)
     {
         if (!ModelState.IsValid)
@@ -102,6 +107,7 @@ public class GroupController : ControllerBase
 
     [HttpPost("{groupId}/leave")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> LeaveGroup(int groupId)
     {
         var userId = _currentUser.UserId;
@@ -113,11 +119,12 @@ public class GroupController : ControllerBase
         if (!result)
             return BadRequest(new { message = "Failed to leave group. You may not be a member or you're the owner" });
 
-        return Ok(new { message = "Successfully left group" });
+        return Ok(new MessageResponse("Successfully left group"));
     }
 
     [HttpGet("{groupId}/members")]
     [Authorize]
+    [ProducesResponseType<List<GroupMemberReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGroupMembers(int groupId)
     {
         var members = await _groupService.GetGroupMembersAsync(groupId);

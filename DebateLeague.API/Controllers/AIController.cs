@@ -1,4 +1,6 @@
-﻿using DebateLeague.Application.Interfaces;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Evaluation;
+using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,6 +26,7 @@ public class AIController : ControllerBase
     /// </summary>
     [HttpPost("evaluate/{debateId}")]
     [Authorize]
+    [ProducesResponseType<EvaluationQueuedResponse>(StatusCodes.Status202Accepted)]
     public async Task<IActionResult> EvaluateDebate(int debateId)
     {
         var userId = _currentUser.UserId;
@@ -35,7 +38,7 @@ public class AIController : ControllerBase
         return result switch
         {
             EvaluationRequestResult.Queued =>
-                Accepted(new { message = "Debate queued for evaluation", debateId }),
+                Accepted(new EvaluationQueuedResponse("Debate queued for evaluation", debateId)),
             EvaluationRequestResult.NotFound =>
                 NotFound(new { message = "Debate not found" }),
             EvaluationRequestResult.Forbidden =>
@@ -49,6 +52,7 @@ public class AIController : ControllerBase
 
     [HttpGet("individual/{debateId}/{userId}")]
     [Authorize]
+    [ProducesResponseType<IndividualEvaluationReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetIndividualEvaluation(int debateId, string userId)
     {
         var evaluation = await _evaluationService.GetIndividualEvaluationAsync(debateId, userId);

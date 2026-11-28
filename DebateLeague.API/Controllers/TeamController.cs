@@ -1,3 +1,5 @@
+using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Team;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,6 +21,7 @@ public class TeamController : ControllerBase
 
     [HttpPost("debate/{debateId}/create-teams")]
     [Authorize]
+    [ProducesResponseType<List<TeamReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CreateTeamsFromVotes(int debateId)
     {
         var teams = await _teamService.CreateTeamsFromVotesAsync(debateId);
@@ -27,6 +30,7 @@ public class TeamController : ControllerBase
 
     [HttpGet("debate/{debateId}")]
     [Authorize]
+    [ProducesResponseType<List<TeamReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateTeams(int debateId)
     {
         var teams = await _teamService.GetDebateTeamsAsync(debateId);
@@ -35,6 +39,7 @@ public class TeamController : ControllerBase
 
     [HttpGet("debate/{debateId}/my-team")]
     [Authorize]
+    [ProducesResponseType<TeamReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyTeam(int debateId)
     {
         var userId = _currentUser.UserId;
@@ -51,6 +56,7 @@ public class TeamController : ControllerBase
     
     [HttpPost("{teamId}/decline-leadership")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> DeclineLeadership(int teamId)
     {
         var userId = _currentUser.UserId;
@@ -62,14 +68,15 @@ public class TeamController : ControllerBase
         if (!success)
             return BadRequest(new { message = "Failed to decline leadership" });
 
-        return Ok(new { message = "Leadership transferred successfully" });
+        return Ok(new MessageResponse("Leadership transferred successfully"));
     }
 
     [HttpGet("debate/{debateId}/can-create")]
     [Authorize]
+    [ProducesResponseType<CanCreateTeamsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CanCreateTeams(int debateId)
     {
         var (canCreate, message) = await _teamService.CanCreateTeamsAsync(debateId);
-        return Ok(new { canCreate, message });
+        return Ok(new CanCreateTeamsResponse(canCreate, message));
     }
 }

@@ -1,4 +1,6 @@
-﻿using System.Security.Claims;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Leaderboard;
+using System.Security.Claims;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +20,7 @@ public class LeaderboardController : ControllerBase
 
     [HttpGet("global")]
     [Authorize]
+    [ProducesResponseType<List<LeaderboardEntryDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGlobalLeaderboard([FromQuery] int top = 100)
     {
         var leaderboard = await _leaderboardService.GetGlobalLeaderboardAsync(top);
@@ -26,6 +29,7 @@ public class LeaderboardController : ControllerBase
 
     [HttpGet("group/{groupId}")]
     [Authorize]
+    [ProducesResponseType<List<LeaderboardEntryDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGroupLeaderboard(int groupId, [FromQuery] int top = 100)
     {
         var leaderboard = await _leaderboardService.GetGroupLeaderboardAsync(groupId, top);
@@ -34,6 +38,7 @@ public class LeaderboardController : ControllerBase
 
     [HttpGet("user/{userId}/stats")]
     [Authorize]
+    [ProducesResponseType<UserStatsDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUserStats(string userId, [FromQuery] int? groupId = null)
     {
         var stats = await _leaderboardService.GetUserStatsAsync(userId, groupId);
@@ -46,9 +51,10 @@ public class LeaderboardController : ControllerBase
 
     [HttpGet("user/{userId}/rank")]
     [Authorize]
+    [ProducesResponseType<RankResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUserRank(string userId, [FromQuery] int? groupId = null)
     {
         var rank = await _leaderboardService.GetUserRankAsync(userId, groupId);
-        return Ok(new { rank });
+        return Ok(new RankResponse(rank));
     }
 }

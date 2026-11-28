@@ -1,4 +1,5 @@
-﻿using DebateLeague.Application.DTOs.Argument;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Argument;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,7 @@ public class ArgumentController : ControllerBase
 
     [HttpPost]
     [Authorize]
+    [ProducesResponseType<ArgumentReadDto>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateArgument([FromBody] ArgumentCreateDto dto)
     {
         if (!ModelState.IsValid)
@@ -41,6 +43,7 @@ public class ArgumentController : ControllerBase
 
     [HttpGet("{id}")]
     [Authorize]
+    [ProducesResponseType<ArgumentReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetArgumentById(int id)
     {
         var argument = await _argumentService.GetArgumentByIdAsync(id);
@@ -53,6 +56,7 @@ public class ArgumentController : ControllerBase
 
     [HttpPut("{id}")]
     [Authorize]
+    [ProducesResponseType<ArgumentReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateArgument(int id, [FromBody] ArgumentUpdateDto dto)
     {
         if (!ModelState.IsValid)

@@ -1,3 +1,5 @@
+using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Turn;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +22,7 @@ public class TurnController : ControllerBase
 
     [HttpPost("debate/{debateId}/initialize")]
     [Authorize]
+    [ProducesResponseType<TurnReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> InitializeFirstTurn(int debateId)
     {
         var turn = await _turnService.InitializeFirstTurnAsync(debateId);
@@ -32,6 +35,7 @@ public class TurnController : ControllerBase
 
     [HttpGet("debate/{debateId}/current")]
     [Authorize]
+    [ProducesResponseType<TurnReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCurrentTurn(int debateId)
     {
         var turn = await _turnService.GetCurrentTurnAsync(debateId);
@@ -44,6 +48,7 @@ public class TurnController : ControllerBase
 
     [HttpGet("debate/{debateId}/history")]
     [Authorize]
+    [ProducesResponseType<List<TurnReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTurnHistory(int debateId)
     {
         var turns = await _turnService.GetTurnHistoryAsync(debateId);
@@ -53,6 +58,7 @@ public class TurnController : ControllerBase
 
     [HttpGet("debate/{debateId}/is-my-turn")]
     [Authorize]
+    [ProducesResponseType<IsMyTurnResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> IsMyTurn(int debateId)
     {
         var userId = _currentUser.UserId;
@@ -60,26 +66,28 @@ public class TurnController : ControllerBase
             return Unauthorized();
 
         var isMyTurn = await _turnService.IsUsersTurnAsync(debateId, userId);
-        return Ok(new { isYourTurn = isMyTurn });
+        return Ok(new IsMyTurnResponse(isMyTurn));
     }
 
     [HttpPost("{turnId}/complete")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CompleteTurn(int turnId)
     {
         if (!await _turnService.CompleteTurnAsync(turnId))
             return BadRequest(new { message = "Failed to complete turn"});
 
-        return Ok(new { message = "Turn completed successfully" });
+        return Ok(new MessageResponse("Turn completed successfully"));
     }
 
     [HttpPost("{turnId}/skip")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> SkipTurn(int turnId)
     {
         if (!await _turnService.SkipTurnAsync(turnId))
             return BadRequest(new { message = "Failed to skip turn"});
 
-        return Ok(new { message = "Skipped turn, moved to the back of the line" });
+        return Ok(new MessageResponse("Skipped turn, moved to the back of the line"));
     }
 }

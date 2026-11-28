@@ -1,4 +1,8 @@
-﻿using DebateLeague.Application.DTOs.DebateRound;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.AIResult;
+using DebateLeague.Application.DTOs.Argument;
+using DebateLeague.Application.DTOs.Vote;
+using DebateLeague.Application.DTOs.DebateRound;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +24,7 @@ public class DebateController : ControllerBase
 
     [HttpGet("active")]
     [Authorize]
+    [ProducesResponseType<List<DebateRoundReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetActiveDebates([FromQuery] int? groupId)
     {
         var debates = await _debateService.GetActiveDebatesAsync(groupId);
@@ -28,6 +33,7 @@ public class DebateController : ControllerBase
 
     [HttpGet("{id}")]
     [Authorize]
+    [ProducesResponseType<DebateRoundReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateById(int id)
     {
         var debate = await _debateService.GetDebateByIdAsync(id);
@@ -40,6 +46,7 @@ public class DebateController : ControllerBase
 
     [HttpPost]
     [Authorize]
+    [ProducesResponseType<DebateRoundReadDto>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateDebate([FromBody] DebateRoundCreateDto dto)
     {
         if (!ModelState.IsValid)
@@ -59,6 +66,7 @@ public class DebateController : ControllerBase
 
     [HttpPut("{id}")]
     [Authorize]
+    [ProducesResponseType<DebateRoundReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateDebate(int id, [FromBody] DebateRoundUpdateDto dto)
     {
         if (!ModelState.IsValid)
@@ -94,6 +102,7 @@ public class DebateController : ControllerBase
 
     [HttpPost("{debateId}/vote")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> VoteOnDebate(int debateId, [FromBody] VoteRequest request)
     {
         if (!ModelState.IsValid)
@@ -111,11 +120,12 @@ public class DebateController : ControllerBase
         if (!result)
             return BadRequest(new { message = "Failed to vote. You may have already voted or debate is not active" });
 
-        return Ok(new { message = "Vote recorded successfully" });
+        return Ok(new MessageResponse("Vote recorded successfully"));
     }
 
     [HttpGet("{debateId}/arguments")]
     [Authorize]
+    [ProducesResponseType<List<ArgumentReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateArguments(int debateId)
     {
         var arguments = await _debateService.GetDebateArgumentsAsync(debateId);
@@ -124,6 +134,7 @@ public class DebateController : ControllerBase
 
     [HttpGet("{debateId}/result")]
     [Authorize]
+    [ProducesResponseType<AIResultReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateResult(int debateId)
     {
         var result = await _debateService.GetDebateResultAsync(debateId);
@@ -136,6 +147,7 @@ public class DebateController : ControllerBase
     
     [HttpGet("{debateId}/votes")]
     [Authorize]
+    [ProducesResponseType<List<VoteReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateVotes(int debateId)
     {
         var votes = await _debateService.GetDebateVotesAsync(debateId);
