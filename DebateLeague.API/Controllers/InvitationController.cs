@@ -1,4 +1,5 @@
-﻿using DebateLeague.Application.DTOs.Invitation;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Invitation;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,7 @@ public class InvitationController : ControllerBase
 
     [HttpPost]
     [Authorize]
+    [ProducesResponseType<InvitationReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CreateInvitation([FromBody] InvitationCreateDto dto)
     {
         var userId = _currentUser.UserId;
@@ -38,6 +40,7 @@ public class InvitationController : ControllerBase
 
     [HttpGet("group/{groupId}")]
     [Authorize]
+    [ProducesResponseType<List<InvitationReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGroupInvitations(int groupId)
     {
         return Ok(await _invitationService.GetGroupInvitationsAsync(groupId));
@@ -45,6 +48,7 @@ public class InvitationController : ControllerBase
 
     [HttpGet("mine")]
     [Authorize]
+    [ProducesResponseType<List<InvitationReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyInvitations()
     {
         var userId = _currentUser.UserId;
@@ -56,6 +60,7 @@ public class InvitationController : ControllerBase
 
     [HttpPost("{code}/accept")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> AcceptInvitation(string code)
     {
         var userId = _currentUser.UserId;
@@ -67,7 +72,7 @@ public class InvitationController : ControllerBase
         if (!success)
             return BadRequest(new { message = " Failed to accept invitation. Check if invitation is legit." });
         
-        return Ok(new { message = "Successfully joined the group." });
+        return Ok(new MessageResponse("Successfully joined the group."));
     }
     
     [HttpDelete("{code}")]
@@ -88,6 +93,7 @@ public class InvitationController : ControllerBase
 
     [HttpPost("invite-user")]
     [Authorize]
+    [ProducesResponseType<MessageResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> InviteByUsername([FromBody] InviteUserRequest request)
     {
         var userId = _currentUser.UserId;
@@ -99,7 +105,7 @@ public class InvitationController : ControllerBase
         if (!success)
             return BadRequest(new { message = "Failed to invite user. User doesn't exist with this username" });
 
-        return Ok(new { message = "Succesfully invited the user." });
+        return Ok(new MessageResponse("Succesfully invited the user."));
     }
 
 }

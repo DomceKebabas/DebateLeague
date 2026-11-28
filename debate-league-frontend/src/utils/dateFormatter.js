@@ -1,6 +1,6 @@
 /**
  * Format a date string to a readable format
- * @param {string} dateString - ISO date string
+ * @param {string | null | undefined} dateString - ISO date string
  * @returns {string} - Formatted date
  */
 export const formatDate = (dateString) => {
@@ -14,7 +14,7 @@ export const formatDate = (dateString) => {
 
 /**
  * Format a date string to include time
- * @param {string} dateString - ISO date string
+ * @param {string | null | undefined} dateString - ISO date string
  * @returns {string} - Formatted date and time
  */
 export const formatDateTime = (dateString) => {
@@ -30,7 +30,7 @@ export const formatDateTime = (dateString) => {
 
 /**
  * Calculate time remaining until a future date
- * @param {string} dateString - ISO date string
+ * @param {string | null | undefined} dateString - ISO date string
  * @returns {string} - Time remaining in human readable format
  */
 export const getTimeRemaining = (dateString) => {

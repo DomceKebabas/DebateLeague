@@ -1,4 +1,5 @@
-﻿using DebateLeague.Application.DTOs.Message;
+﻿using DebateLeague.API.Contracts;
+using DebateLeague.Application.DTOs.Message;
 using DebateLeague.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,6 +29,7 @@ public class MessageController : ControllerBase
 
     [HttpGet("group/{groupId}")]
     [Authorize]
+    [ProducesResponseType<List<MessageReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGroupMessages(int groupId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
     {
         return Ok(await _messageService.GetGroupMessagesAsync(groupId, skip, take));
@@ -35,6 +37,7 @@ public class MessageController : ControllerBase
 
     [HttpGet("debate/{debateRoundId}")]
     [Authorize]
+    [ProducesResponseType<List<MessageReadDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDebateMessages(int debateRoundId, [FromQuery] int skip = 0, [FromQuery] int take = 50)
     {
         return Ok(await _messageService.GetDebateMessagesAsync(debateRoundId, skip, take));
@@ -42,6 +45,7 @@ public class MessageController : ControllerBase
 
     [HttpGet("{id}")]
     [Authorize]
+    [ProducesResponseType<MessageReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMessageById(int id)
     {
         var message = await _messageService.GetMessageByIdAsync(id);
@@ -54,6 +58,7 @@ public class MessageController : ControllerBase
 
     [HttpPost]
     [Authorize]
+    [ProducesResponseType<MessageReadDto>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateMessage([FromBody] MessageCreateDto dto)
     {
         var userId = _currentUser.UserId;

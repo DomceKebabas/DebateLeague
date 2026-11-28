@@ -1,12 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import {
+  errorMessage,
+  useAcceptInvitation,
+  useCreateGroup,
+  useGroups,
+  useLeaveGroup,
+  useMyInvitations,
+} from '../api/queries';
 import { Users, Plus, LogOut, UserPlus, Copy, Check, Trash2 } from 'lucide-react';
 
-const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
+const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
   const { user, logout } = useAuth();
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data: groups = [], isLoading: groupsLoading } = useGroups();
+  // Invitations sent to me by username wait here until I accept them.
+  const { data: pendingInvitations = [], isLoading: invitationsLoading } = useMyInvitations();
+  const loading = groupsLoading || invitationsLoading;
+  const createGroup = useCreateGroup();
+  const leaveGroup = useLeaveGroup();
+  const acceptInvitation = useAcceptInvitation();
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState(null);
@@ -16,39 +29,18 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [showJoinWithCode, setShowJoinWithCode] = useState(false);
   const [joinCode, setJoinCode] = useState('');
-  const [pendingInvitations, setPendingInvitations] = useState([]);
-
-  useEffect(() => {
-    fetchGroups();
-  }, []);
-
-  const fetchGroups = async () => {
-    try {
-      setLoading(true);
-      const response = await api.get('/Group');
-      setGroups(response.data || []);
-      // Invitations sent to me by username wait here until I accept them.
-      const invitations = await api.get('/Invitation/mine');
-      setPendingInvitations(invitations.data || []);
-    } catch (error) {
-      console.error('Failed to fetch groups:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCreateGroup = async (e) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
 
     try {
-      await api.post('/Group', { name: newGroupName });
+      await createGroup.mutateAsync(newGroupName);
       setNewGroupName('');
       setShowCreateGroup(false);
-      await fetchGroups();
     } catch (error) {
       console.error('Failed to create group:', error);
-      alert(error.response?.data?.message || 'Failed to create group');
+      alert(errorMessage(error, 'Failed to create group'));
     }
   };
 
@@ -91,11 +83,10 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
     if (!window.confirm('Are you sure you want to leave this group?')) return;
 
     try {
-      await api.post(`/Group/${groupId}/leave`);
-      await fetchGroups();
+      await leaveGroup.mutateAsync(groupId);
     } catch (error) {
       console.error('Failed to leave group:', error);
-      alert(error.response?.data?.message || 'Failed to leave group');
+      alert(errorMessage(error, 'Failed to leave group'));
     }
   };
 
@@ -104,24 +95,22 @@ const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
     if (!joinCode.trim()) return;
 
     try {
-      await api.post(`/Invitation/${joinCode}/accept`);
+      await acceptInvitation.mutateAsync(joinCode.trim());
       setJoinCode('');
       setShowJoinWithCode(false);
-      await fetchGroups();
       alert('Successfully joined the group!');
     } catch (error) {
       console.error('Failed to join group:', error);
-      alert(error.response?.data?.message || 'Invalid or expired invitation code');
+      alert(errorMessage(error, 'Invalid or expired invitation code'));
     }
   };
 
   const handleAcceptInvitation = async (code) => {
     try {
-      await api.post(`/Invitation/${code}/accept`);
-      await fetchGroups();
+      await acceptInvitation.mutateAsync(code);
     } catch (error) {
       console.error('Failed to accept invitation:', error);
-      alert(error.response?.data?.message || 'Failed to accept invitation');
+      alert(errorMessage(error, 'Failed to accept invitation'));
     }
   };
 

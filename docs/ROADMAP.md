@@ -25,7 +25,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 3 | Domain debt | ✅ Merged | PR #25 |
 | 4 | Technical debt and security | ✅ Merged (squashed) | PR #26 |
 | 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
-| 6 | Frontend (Vite, TS, Router, TanStack Query) | Not started | — |
+| 6 | Frontend (Vite, TS, Router, TanStack Query) | In progress: steps 1 (Vite, TS, Tailwind v4, Vitest, ESLint), 2 (React Router), 3 (OpenAPI types, TanStack Query) and 4 (debate room split) done | `phase6/frontend` |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
@@ -48,7 +48,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Branch `phase6/frontend` off `main`.
 
-**Before coding, ask the owner D13** (API types in the frontend: the recommendation is `openapi-typescript` generated from the backend's OpenAPI, which is a new dev dependency) and agree the migration order (suggested: Vite and TypeScript first with the same screens, then Tailwind v4, then React Router, then TanStack Query, then split `DebateRoomScreen.js`).
+Progress on `phase6/frontend`: **step 1 done** (Vite 8, TypeScript with `allowJs`, a single Tailwind v4 via `@tailwindcss/vite` with the theme in `@theme`, Vitest, ESLint flat config, Prettier; CRA removed; env vars are now `VITE_API_URL` and `VITE_HUB_URL`; CI runs lint, test and build without `CI=false`). Gzipped CSS went from about 320 kB to 6 kB. Checked: build, lint (0 errors, 16 warnings), 5 unit tests, and the login screen renders in a browser. **Not checked**: a full click-through against the API. **Step 2 done**: React Router v7 with protected routes, deep links that survive the login redirect, `/join/:code` (accepts the invitation code), and no `window.location` reload on sign-out (an `auth:signed-out` event instead). 9 unit tests; checked in a browser that an anonymous deep link lands on `/login`; not checked against the API. **Step 3 done**: `[ProducesResponseType<T>]` on every controller action plus named response records (the OpenAPI document had no response types before; JSON bodies are unchanged and all 165 backend tests pass); `openapi.json` is committed and `npm run gen:api` writes `src/api/schema.d.ts`; TanStack Query hooks for groups, invitations, leaderboard, stats and debate results; the cache clears on login/logout; `DebateEvaluated` invalidates results and leaderboards. Dependencies added: `@tanstack/react-query`, `openapi-typescript` (dev); TypeScript pinned to 5.9 because `openapi-typescript` does not support 6. Checked in a browser against the real API on PostgreSQL: register, redirect, create group (refetch), leaderboard, debate room load, page reload keeps the session. Not checked: a full two-player debate. **Step 4 done**: `DebateRoomScreen` (577 lines of manual fetching and a hand-rolled polling interval) is now a short composition of `components/room/*` (header with connection status, voting, summary, evaluation banner, results, no-debate) on top of query hooks; polling happens only while the debate is `AwaitingEvaluation`/`Evaluating`; `ChatPanel` uses `useMessages` with SignalR pushes written into the cache; `AuthContext` and `SignalRContext` are TypeScript; SignalR shows its status and rejoins groups and reloads data after a reconnect; Create Teams and Create Debate show only to the group owner. Checked in a browser against the real API on PostgreSQL with two players (owner in the UI, second player through the API): create debate, vote, create teams, start, argue, live chat push, automatic move to results after the last argument (mock scorer), details view. That run found one bug, fixed with a test: an evaluated debate still showed the "AI is evaluating" banner in the details view. Not checked: a forced SignalR reconnect, or two real browser sessions. Remaining: then the leftovers below and Playwright.
 
 Phase 6 also has to cover what the earlier phases left for the frontend:
 - Show "Create Teams" only to the group owner (non-owners now get a 403 alert).
@@ -103,6 +103,7 @@ Where things are (details in CLAUDE.md):
 | D12 | Migrations on the switch to Postgres | Reset to one Postgres baseline `InitialCreate`; the SQLite migrations (including the broken `SyncDatabaseSchema`) are deleted. No production data is kept, and existing local `debate.db` files are recreated | 2026-11-24 |
 | D10 | Error format | RFC 7807 ProblemDetails from one `IExceptionHandler`, with a `message` field kept for the frontend | 2026-11-24 |
 | D11 | Validation | DataAnnotations on the input DTOs, no new dependency | 2026-11-24 |
+| D13 | API types in the frontend | Generate from the backend OpenAPI with `openapi-typescript` (new dev dependency, approved). Migration order: Vite and TS, Tailwind v4, Router, TanStack Query, split DebateRoomScreen | 2026-11-28 |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
@@ -111,7 +112,7 @@ These are listed in the order they come up. The recommendation is a starting poi
 
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
-| D13 | 6 | API types in the frontend | Generate them from OpenAPI with `openapi-typescript`. |
+| D13 | 6 | API types in the frontend | **Decided 2026-11-28: `openapi-typescript`** (see the decision log). |
 | D14 | 8 | Hosting platform, when ready | Open (see A2). |
 | D15 | 8 | SignalR scale-out | A single instance first. A Redis backplane or Azure SignalR only when going multi-instance. |
 

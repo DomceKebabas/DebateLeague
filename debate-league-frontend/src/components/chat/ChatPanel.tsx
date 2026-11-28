@@ -1,82 +1,60 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { MessageCircle, Send, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSignalR } from '../../contexts/SignalRContext';
-import api from '../../services/api';
+import { errorMessage, roomKeys, useMessages, useSendMessage } from '../../api/queries';
+import type { Message } from '../../api/types';
 import { formatDateTime } from '../../utils/dateFormatter';
-import { MessageCircle, Send, ChevronDown, ChevronUp } from 'lucide-react';
 
-const ChatPanel = ({ groupId, debateId }) => {
-  const [messages, setMessages] = useState([]);
+interface Props {
+  groupId: number;
+  debateId?: number | null;
+}
+
+export default function ChatPanel({ groupId, debateId = null }: Props) {
   const [newMessage, setNewMessage] = useState('');
-  const [loading, setLoading] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const messagesEndRef = useRef(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { connection, isConnected, joinGroup } = useSignalR();
+  const queryClient = useQueryClient();
+
+  const { data: messages = [], isLoading } = useMessages(groupId, debateId);
+  const sendMessage = useSendMessage(groupId, debateId);
+
+  // Receive group pushes (the hub sends every message of the group to everyone who joined it).
+  useEffect(() => {
+    if (!isConnected || !connection) return undefined;
+    joinGroup(groupId);
+
+    const onReceive = (message: Message) => {
+      if (message.groupId !== groupId) return;
+      if (debateId && message.debateRoundId !== debateId) return;
+      queryClient.setQueryData<Message[]>(roomKeys.messages(groupId, debateId), (old = []) =>
+        old.some((m) => m.id === message.id) ? old : [...old, message]
+      );
+    };
+    connection.on('ReceiveMessage', onReceive);
+    return () => connection.off('ReceiveMessage', onReceive);
+  }, [isConnected, connection, groupId, debateId, joinGroup, queryClient]);
 
   useEffect(() => {
-    if (groupId) {
-      loadMessages();
-    }
-  }, [groupId, debateId]);
+    messagesEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }, [messages.length]);
 
-  useEffect(() => {
-    if (isConnected && connection && groupId) {
-      joinGroup(groupId);
-
-      // Listen for new messages
-      connection.on('ReceiveMessage', (message) => {
-        setMessages((prev) => [...prev, message]);
-        scrollToBottom();
-      });
-
-      return () => {
-        connection.off('ReceiveMessage');
-      };
-    }
-  }, [isConnected, connection, groupId]);
-
-  const loadMessages = async () => {
-    try {
-      setLoading(true);
-      const endpoint = debateId
-        ? `/Message/debate/${debateId}`
-        : `/Message/group/${groupId}`;
-      const response = await api.get(endpoint);
-      setMessages(response.data || []);
-      scrollToBottom();
-    } catch (error) {
-      console.error('Failed to load messages:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const scrollToBottom = () => {
-    setTimeout(() => {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 100);
-  };
-
-  const handleSendMessage = async (e) => {
+  const handleSendMessage = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim()) return;
+    const content = newMessage.trim();
+    if (!content) return;
 
     try {
-      const messageData = {
-        content: newMessage,
-        groupId: parseInt(groupId),
-      };
-
-      if (debateId) {
-        messageData.debateRoundId = parseInt(debateId);
-      }
-
-      await api.post('/Message', messageData);
+      await sendMessage.mutateAsync(content);
       setNewMessage('');
     } catch (error) {
       console.error('Failed to send message:', error);
-      alert('Failed to send message');
+      alert(errorMessage(error, 'Failed to send message'));
     }
   };
 
@@ -105,6 +83,7 @@ const ChatPanel = ({ groupId, debateId }) => {
         </div>
         <button
           onClick={() => setIsCollapsed(true)}
+          aria-label="Hide chat"
           className="text-gray-600 hover:text-gray-800 transition"
         >
           <ChevronUp size={20} />
@@ -112,9 +91,8 @@ const ChatPanel = ({ groupId, debateId }) => {
       </div>
 
       <div className="p-4">
-        {/* Messages */}
         <div className="h-64 overflow-y-auto mb-4 space-y-2 bg-gray-50 rounded-lg p-3">
-          {loading ? (
+          {isLoading ? (
             <div className="text-center text-gray-500">Loading messages...</div>
           ) : messages.length === 0 ? (
             <div className="text-center text-gray-500">No messages yet. Start the conversation!</div>
@@ -123,7 +101,7 @@ const ChatPanel = ({ groupId, debateId }) => {
               const isOwnMessage = message.userId === user?.id;
               return (
                 <div
-                  key={message.id || index}
+                  key={message.id ?? index}
                   className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
@@ -137,12 +115,8 @@ const ChatPanel = ({ groupId, debateId }) => {
                       {isOwnMessage ? 'You' : message.username || 'Unknown'}
                     </div>
                     <div className="text-sm break-words">{message.content}</div>
-                    <div
-                      className={`text-xs mt-1 ${
-                        isOwnMessage ? 'text-blue-100' : 'text-gray-500'
-                      }`}
-                    >
-                      {formatDateTime(message.sentAt || message.createdAt || new Date().toISOString())}
+                    <div className={`text-xs mt-1 ${isOwnMessage ? 'text-blue-100' : 'text-gray-500'}`}>
+                      {formatDateTime(message.sentAt)}
                     </div>
                   </div>
                 </div>
@@ -152,18 +126,18 @@ const ChatPanel = ({ groupId, debateId }) => {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Send Message Form */}
         <form onSubmit={handleSendMessage} className="flex gap-2">
           <input
             type="text"
             value={newMessage}
             onChange={(e) => setNewMessage(e.target.value)}
             placeholder="Type a message..."
+            aria-label="Message"
             className="flex-1 border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
           />
           <button
             type="submit"
-            disabled={!newMessage.trim()}
+            disabled={!newMessage.trim() || sendMessage.isPending}
             className="bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 transition disabled:bg-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
           >
             <Send size={18} />
@@ -173,6 +147,4 @@ const ChatPanel = ({ groupId, debateId }) => {
       </div>
     </div>
   );
-};
-
-export default ChatPanel;
+}

@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using DebateLeague.API.Contracts;
+using System.ComponentModel.DataAnnotations;
 using DebateLeague.Application.DTOs;
 using DebateLeague.Application.DTOs.User;
 using DebateLeague.Application.Interfaces;
@@ -27,6 +28,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Register([FromBody] UserCreateDto dto)
     {
         var (user, token) = await _authService.RegisterAsync(dto);
@@ -35,10 +37,11 @@ public class AuthController : ControllerBase
             return BadRequest(new { message = "User with this email or username already exists" });
 
         await StartSessionAsync(user.Id);
-        return Ok(new { user, token });
+        return Ok(new AuthResponse(user, token!));
     }
 
     [HttpPost("login")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
         var (user, token) = await _authService.LoginAsync(dto.Email, dto.Password);
@@ -56,6 +59,7 @@ public class AuthController : ControllerBase
     /// in one browser (one per tab).
     /// </summary>
     [HttpPost("refresh")]
+    [ProducesResponseType<AuthResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Refresh([FromBody] RefreshRequest request)
     {
         var cookieName = RefreshCookiePrefix + request.UserId;
@@ -70,7 +74,7 @@ public class AuthController : ControllerBase
         }
 
         SetRefreshCookie(request.UserId, result.RefreshToken);
-        return Ok(new { user = result.User, token = result.AccessToken });
+        return Ok(new AuthResponse(result.User, result.AccessToken));
     }
 
     [HttpPost("logout")]
@@ -86,6 +90,7 @@ public class AuthController : ControllerBase
 
     [HttpGet("me")]
     [Authorize]
+    [ProducesResponseType<UserReadDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCurrentUser()
     {
         var userId = _currentUser.UserId;

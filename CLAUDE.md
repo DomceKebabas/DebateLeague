@@ -20,7 +20,7 @@ There is **no Java** in this repo. It is .NET + React.
 | AI | `OpenAI` .NET SDK, model from `OpenAI:Model` (default `gpt-5-nano`) | OpenAI 2.7.0 |
 | API docs | Swashbuckle (Development only, `/swagger`) | 6.5.0 |
 | Tests | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, Moq | xunit 2.9.2 |
-| Frontend | React (Create React App), axios, `@microsoft/signalr`, Tailwind | React 19.2, react-scripts 5.0.1, Node 24 / npm 11 tested |
+| Frontend | React (Vite + TypeScript, gradual), axios, `@microsoft/signalr`, Tailwind v4, Vitest | React 19.2, Vite 8, Tailwind 4, Node 24 / npm 11 tested |
 
 ## Architecture
 
@@ -37,7 +37,7 @@ DebateLeague.Infrastructure  DebateDbContext + migrations (Persistence/), OpenAI
 DebateLeague.API             Program.cs (composition only), controllers, SignalR hub + SignalRDebateNotifier,
                              HttpContextCurrentUser.
 DebateLeague.Tests           Domain, Application, AI-parsing, migration and API integration tests.
-debate-league-frontend/      CRA SPA. Screen switching through state in App.js (no router yet).
+debate-league-frontend/      Vite SPA. React Router (`App.jsx`): `/login`, `/groups`, `/groups/:groupId` (debate room), `/groups/:groupId/leaderboard`, `/leaderboard`, `/join/:code`. Guards are in `components/AuthChecker.jsx`; a 401 that cannot be refreshed fires `auth:signed-out` (no page reload).
 ```
 
 - **Data access (D1):** services take `IAppDbContext` (Application) and use EF LINQ on its `DbSet`s. `DebateDbContext` (Infrastructure) implements it. There are no repositories.
@@ -53,6 +53,7 @@ debate-league-frontend/      CRA SPA. Screen switching through state in App.js (
   4. Unique indexes on `AIResults(DebateRoundId)` and `IndividualEvaluations(DebateRoundId, UserId)` backstop this.
   5. `PlayerStats` (`Application/Services/Scoring`) is the single owner of the stat math.
 - **Debate status** (stored as an int; only append values): `Upcoming=0, Active=1, Closed=2, Evaluated=3, AwaitingEvaluation=4, Evaluating=5`.
+- **OpenAPI contract:** every controller action declares its response with `[ProducesResponseType<T>]`, and endpoints that return a message or a small object use the named records in `API/Contracts/ApiResponses.cs` (never an anonymous object, so the type reaches OpenAPI). The frontend types are generated from it: run the API in Development, save `/swagger/v1/swagger.json` to `debate-league-frontend/openapi.json`, then `npm run gen:api` (writes `src/api/schema.d.ts`). Regenerate and commit both whenever a DTO or endpoint changes.
 - **REST routes** are `api/[controller]`, e.g. `/api/Debate`, `/api/Team`, `/api/Turn`, `/api/Argument`, `/api/AI`, `/api/Group`, `/api/Invitation`, `/api/Message`, `/api/Leaderboard`, `/api/Auth`.
 - **SignalR:** the hub is at `/chathub`, with the JWT passed as `?access_token=`. Server → client events: `ReceiveMessage`, `DebateEvaluated`, `UserJoinedGroup`, and others.
 - **JSON** uses camelCase, and enums are serialized as **strings** (`JsonStringEnumConverter`).
@@ -79,7 +80,7 @@ The two secrets are bound to typed options (`Infrastructure/Options/JwtOptions.c
 - With `EnableAIEvaluation=false`, evaluation uses `MockDebateScorer`: PRO 650, CON 550, and per-user scores from a stable hash. It's fully deterministic; use it for local development and tests.
 - Secret scanning: `.github/workflows/secret-scan.yml` runs gitleaks on full history. To run it locally as well: `pip install pre-commit && pre-commit install`.
 - Production: set `Cors__AllowedOrigins__0` (and `__1`, ...) to the frontend's origin, and `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` behind a reverse proxy (the rate limiter and HTTPS redirect need the real client IP and scheme). `JWT:AccessTokenMinutes` (default 60) sets the access-token lifetime; refresh tokens last 14 days.
-- Frontend: `REACT_APP_API_URL` (default `http://localhost:5024/api`) and `REACT_APP_HUB_URL` (default `http://localhost:5024/chathub`).
+- Frontend: `VITE_API_URL` (default `http://localhost:5024/api`) and `VITE_HUB_URL` (default `http://localhost:5024/chathub`).
 
 ## Build, run, test
 
@@ -110,9 +111,9 @@ dotnet run -- recompute-stats
 # Frontend
 cd debate-league-frontend
 npm ci
-npm start                                # http://localhost:3000
-npm run build
-CI=true npm test -- --watchAll=false     # currently FAILS (CRA boilerplate test; Phase 6)
+npm run dev                              # http://localhost:3000 (strict port: CORS allows only this)
+npm run build                            # typecheck + bundle to build/
+npm run lint && npm run typecheck && npm test   # Vitest; lint has warnings, no errors
 ```
 
 ## Tests
@@ -155,8 +156,9 @@ Read these before touching the related code. Don't "fix" them as a side effect o
 8. **Database (Phase 5).** PostgreSQL only; the connection string comes from `ConnectionStrings:Default`. There is one baseline migration (`InitialCreate`); older SQLite databases (`debate.db`) are not upgraded, recreate them. `User`, `DebateRound`, `Team` and `TeamMember` carry an `xmin` concurrency token, so a conflicting save throws `DbUpdateConcurrencyException`, which the exception handler returns as 409. Message rows survive the deletion of their debate (`SET NULL`). `DateTime` values written to the database must be UTC. In production apply migrations from a bundle (`dotnet ef migrations bundle`) as a deployment step, never at app start.
 9. **Packages and build (Phase 4).** NuGet versions live in `Directory.Packages.props` (central package management), and `Directory.Build.props` turns warnings into errors. The legacy `Microsoft.AspNetCore.SignalR` 1.2.0 package is gone. SQLite is gone, so the `SQLitePCLRaw` advisory and its suppression are gone too. Check with `dotnet list DebateLeague.sln package --vulnerable --include-transitive`.
 10. **Frontend** (Phase 6):
-    - `App.test.js` is CRA boilerplate and fails.
-    - Three Tailwind versions are installed at once, so about 320 kB of gzipped CSS ships.
+    - Server data goes through TanStack Query hooks in `src/api/queries.ts` (one `keys` object; the cache is cleared on login and logout; the `DebateEvaluated` event invalidates results and leaderboards). Types come from `src/api/types.ts`. The debate room is `screens/DebateRoomScreen.tsx` plus `components/room/*`; the room hooks poll every 3 s only while a debate is being evaluated, and `SignalRProvider` exposes the connection `status`, rejoins groups and reloads queries after a reconnect. New code is TypeScript (`.tsx`); `AuthContext` and `SignalRContext` are typed.
+    - Phase 6 is in progress (see the roadmap). Vite, TypeScript (`allowJs`, files still `.jsx`) and a single Tailwind v4 are done (CSS is about 6 kB gzipped). Do not add an unlayered `* { margin: 0 }` style, because it beats Tailwind v4 utilities.
+    - ESLint reports 2 warnings (`setState` inside the SignalR effect); Create Teams and Create Debate are shown only to the group owner.
     - The access token is kept in `sessionStorage` (one account per tab); the refresh token is an httpOnly cookie named `dl_rt_<userId>`, so several accounts can be signed in at once. `services/api.js` refreshes on a 401 and retries once.
 11. **Line endings.** The repo mixes CRLF and LF files, and `core.autocrlf=true`. Git Bash `sed -i` silently converts CRLF to LF, which turns a 3-line change into a whole-file diff.
     - Edit existing files with the Edit tool, or with Python reading and writing **bytes**.

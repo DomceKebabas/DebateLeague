@@ -1,7 +1,23 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
+import { errorMessage } from '../api/queries';
+import type { User } from '../api/types';
 
-const AuthContext = createContext(null);
+type AuthResult = { success: true } | { success: false; error: string };
+
+interface AuthContextValue {
+  user: User | null;
+  token: string | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (username: string, email: string, password: string) => Promise<AuthResult>;
+  logout: () => void;
+  isAuthenticated: boolean;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
@@ -11,9 +27,10 @@ export const useAuth = () => {
   return context;
 };
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [token, setToken] = useState(null);
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const queryClient = useQueryClient();
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -30,12 +47,22 @@ export const AuthProvider = ({ children }) => {
 
   // api.js renews the access token (using the refresh cookie) when it expires.
   useEffect(() => {
-    const onRefreshed = (event) => setToken(event.detail);
+    const onRefreshed = (event: Event) => setToken((event as CustomEvent<string>).detail);
     window.addEventListener('auth:token-refreshed', onRefreshed);
     return () => window.removeEventListener('auth:token-refreshed', onRefreshed);
   }, []);
 
-  const login = async (email, password) => {
+  useEffect(() => {
+    const onSignedOut = () => {
+      queryClient.clear();
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('auth:signed-out', onSignedOut);
+    return () => window.removeEventListener('auth:signed-out', onSignedOut);
+  }, [queryClient]);
+
+  const login = async (email: string, password: string): Promise<AuthResult> => {
     try {
       const response = await api.post('/Auth/login', { email, password });
       const { token: newToken, user: newUser } = response.data;
@@ -44,6 +71,7 @@ export const AuthProvider = ({ children }) => {
       sessionStorage.setItem('token', newToken);
       sessionStorage.setItem('user', JSON.stringify(newUser));
 
+      queryClient.clear();
       setToken(newToken);
       setUser(newUser);
 
@@ -51,12 +79,16 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.message || 'Login failed',
+        error: errorMessage(error, 'Login failed'),
       };
     }
   };
 
-  const register = async (username, email, password) => {
+  const register = async (
+    username: string,
+    email: string,
+    password: string
+  ): Promise<AuthResult> => {
     try {
       const response = await api.post('/Auth/register', {
         username,
@@ -69,6 +101,7 @@ export const AuthProvider = ({ children }) => {
       sessionStorage.setItem('token', newToken);
       sessionStorage.setItem('user', JSON.stringify(newUser));
 
+      queryClient.clear();
       setToken(newToken);
       setUser(newUser);
 
@@ -76,7 +109,7 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.message || 'Registration failed',
+        error: errorMessage(error, 'Registration failed'),
       };
     }
   };
@@ -88,11 +121,12 @@ export const AuthProvider = ({ children }) => {
     }
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('user');
+    queryClient.clear();
     setToken(null);
     setUser(null);
   };
 
-  const value = {
+  const value: AuthContextValue = {
     user,
     token,
     loading,

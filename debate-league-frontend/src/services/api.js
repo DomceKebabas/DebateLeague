@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5024/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5024/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -57,7 +57,8 @@ const refreshAccessToken = () => {
 const signOutLocally = () => {
   sessionStorage.removeItem('token');
   sessionStorage.removeItem('user');
-  window.location.href = '/';
+  // AuthProvider clears its state and the router sends the user to /login (no page reload).
+  window.dispatchEvent(new Event('auth:signed-out'));
 };
 
 // Response interceptor to handle 401 errors

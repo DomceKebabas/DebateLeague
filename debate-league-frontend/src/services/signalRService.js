@@ -1,6 +1,6 @@
 import * as signalR from '@microsoft/signalr';
 
-const HUB_URL = process.env.REACT_APP_HUB_URL || 'http://localhost:5024/chathub';
+const HUB_URL = import.meta.env.VITE_HUB_URL || 'http://localhost:5024/chathub';
 
 /**
  * Create a SignalR connection with automatic reconnection
