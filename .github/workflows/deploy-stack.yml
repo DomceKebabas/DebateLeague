@@ -1,0 +1,103 @@
+name: Deploy a stack
+
+# Reusable: deploys one release (image tag) to one stack on the VPS over SSH. Called by release.yml
+# for staging and production, and by rollback.yml.
+#
+# Per-environment configuration (Settings > Environments > staging / production):
+#   secrets:   SSH_HOST, SSH_USER, SSH_PRIVATE_KEY, SSH_KNOWN_HOSTS
+#   variables: PUBLIC_HOST   (the stack's public host name, for the smoke test)
+# Put required reviewers on the "production" environment: that is the manual approval.
+on:
+  workflow_call:
+    inputs:
+      stack:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      prefix:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.stack }} ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stack }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_DIR: /opt/debateleague/${{ inputs.stack }}
+    steps:
+      - name: Validate inputs
+        # These values end up in a remote shell command, so accept only plain release tags.
+        env:
+          STACK: ${{ inputs.stack }}
+          TAG: ${{ inputs.tag }}
+          PREFIX: ${{ inputs.prefix }}
+        run: |
+          [[ "$STACK" =~ ^(staging|production)$ ]] || { echo "bad stack"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "bad tag"; exit 1; }
+          [[ "$PREFIX" =~ ^ghcr\.io/[a-z0-9._-]+/$ ]] || { echo "bad image prefix"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Set up SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Copy the release files
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          ssh_opts=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          scp "${ssh_opts[@]}" docker-compose.prod.yml deploy/docker-compose.vps.yml \
+            deploy/deploy.sh deploy/backup.sh deploy/restore.sh \
+            "$SSH_USER@$SSH_HOST:$DEPLOY_DIR/"
+
+      - name: Deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          STACK: ${{ inputs.stack }}
+          TAG: ${{ inputs.tag }}
+          PREFIX: ${{ inputs.prefix }}
+        run: |
+          ssh_opts=(-i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes)
+          # The registry login lives only for the duration of the deploy.
+          printf '%s' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
+            "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+          trap 'ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" "docker logout ghcr.io" || true' EXIT
+          ssh "${ssh_opts[@]}" "$SSH_USER@$SSH_HOST" \
+            "cd '$DEPLOY_DIR' && chmod +x deploy.sh backup.sh restore.sh && ./deploy.sh '$STACK' '$TAG' '$PREFIX'"
+
+      - name: Smoke test
+        env:
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+        run: |
+          # Certificates can take a moment on the first deploy, so retry.
+          for attempt in $(seq 1 15); do
+            web="$(curl -s -o /dev/null -w '%{http_code}' "https://$PUBLIC_HOST/healthz" || true)"
+            api="$(curl -s -o /dev/null -w '%{http_code}' "https://$PUBLIC_HOST/api/Group" || true)"
+            echo "attempt $attempt: web=$web api=$api (expecting 200 and 401)"
+            if [ "$web" = "200" ] && [ "$api" = "401" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "smoke test failed" >&2
+          exit 1

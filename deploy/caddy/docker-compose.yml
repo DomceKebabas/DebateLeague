@@ -1,0 +1,39 @@
+# The one reverse proxy on the VPS: terminates HTTPS (automatic Let's Encrypt certificates) and sends each
+# host name to its stack's web container. Run once, from /opt/debateleague/caddy:
+#
+#   docker network create edge          # once per host
+#   cp .env.example .env                # set PRODUCTION_HOST, STAGING_HOST and ACME_EMAIL
+#   docker compose up -d
+name: debateleague-caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      PRODUCTION_HOST: ${PRODUCTION_HOST:?set PRODUCTION_HOST}
+      STAGING_HOST: ${STAGING_HOST:?set STAGING_HOST}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificates; keep this volume or Let's Encrypt rate limits will bite
+      - caddy-config:/config
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  edge:
+    external: true

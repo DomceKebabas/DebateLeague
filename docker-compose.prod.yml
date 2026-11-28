@@ -1,0 +1,84 @@
+# Production-style stack: PostgreSQL, a one-shot migration job, the API and the web (nginx) container.
+# It is a template for a single host; a managed platform will map the same four pieces onto its own
+# services (see docs/ROADMAP.md, decision D14).
+#
+#   cp .env.example .env        # then fill in the values; never commit .env
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Order on `up`: db is healthy -> migrate applies the EF Core migrations and exits -> api starts
+# -> web starts. The API itself never applies migrations. TLS is terminated in front of the web
+# container (load balancer or reverse proxy), which must send X-Forwarded-Proto.
+#
+# Only the web container publishes a port; the database and the API stay on the internal network.
+# On the VPS the web container publishes nothing and joins the shared "edge" network instead: see
+# deploy/docker-compose.vps.yml, deploy/caddy and docs/DEPLOYMENT.md.
+name: debateleague-prod
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: debateleague
+      POSTGRES_USER: debateleague
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U debateleague -d debateleague"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+      target: migrate
+    image: ${IMAGE_PREFIX:-}debateleague-migrate:${TAG:-local}
+    restart: "no"
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=debateleague;Username=debateleague;Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: ${IMAGE_PREFIX:-}debateleague-api:${TAG:-local}
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=debateleague;Username=debateleague;Password=${POSTGRES_PASSWORD}
+      JWT__SigningKey: ${JWT_SIGNING_KEY:?set JWT_SIGNING_KEY in .env (64+ characters)}
+      # Behind nginx and a TLS terminator the API needs the real client IP and scheme.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      # The browser talks to the web container on one origin, so CORS only matters for other origins.
+      Cors__AllowedOrigins__0: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env (for example https://debate.example.com)}
+      # One JSON object per log line, for log shippers and `docker logs | jq`.
+      Logging__Console__FormatterName: json
+      # Entity Framework logs every SQL command at Information level; keep production logs readable.
+      Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: Warning
+      FeatureFlags__EnableAIEvaluation: ${ENABLE_AI_EVALUATION:-false}
+      OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: ${IMAGE_PREFIX:-}debateleague-web:${TAG:-local}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:

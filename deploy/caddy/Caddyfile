@@ -1,0 +1,17 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# Caddy gets and renews the certificates by itself. It sets X-Forwarded-For (the client address),
+# X-Forwarded-Proto and X-Forwarded-Host on every proxied request and replaces any values a client
+# sent, and it passes WebSocket upgrades (SignalR) through without extra settings.
+
+{$PRODUCTION_HOST} {
+	encode zstd gzip
+	reverse_proxy production-web:8080
+}
+
+{$STAGING_HOST} {
+	encode zstd gzip
+	reverse_proxy staging-web:8080
+}

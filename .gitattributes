@@ -1,0 +1,5 @@
+# Docker and nginx read these files on Linux: keep LF even when core.autocrlf converts elsewhere.
+docker/** text eol=lf
+.dockerignore text eol=lf
+*.sh text eol=lf
+deploy/** text eol=lf

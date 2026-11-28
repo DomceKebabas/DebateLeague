@@ -29,6 +29,12 @@ jobs:
       - name: Build
         run: dotnet build DebateLeague.sln --configuration Release --no-restore
 
+      - name: Check for vulnerable packages
+        # `dotnet list` exits 0 even when it finds some, so fail on its report line.
+        run: |
+          dotnet list DebateLeague.sln package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          ! grep -q "has the following vulnerable packages" vulnerable.txt
+
       - name: Test
         # Integration tests boot the API in-process against PostgreSQL (Testcontainers) with mock AI.
         # Known-bug tests are skipped unless RUN_KNOWN_BUGS=1.
@@ -62,6 +68,10 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Audit dependencies
+        # Runtime dependencies only; build tooling advisories do not ship to users.
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Lint
         run: npm run lint
@@ -133,3 +143,39 @@ jobs:
           path: |
             debate-league-frontend/playwright-report/
             debate-league-frontend/test-results/
+
+  docker:
+    name: Docker images (build only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          push: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build migration image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/api.Dockerfile
+          target: migrate
+          push: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/web.Dockerfile
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
