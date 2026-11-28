@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
+import { useToast } from '../components/Toast';
 import {
   errorMessage,
   useAcceptInvitation,
@@ -13,6 +14,7 @@ import { Users, Plus, LogOut, UserPlus, Copy, Check, Trash2 } from 'lucide-react
 
 const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const { data: groups = [], isLoading: groupsLoading } = useGroups();
   // Invitations sent to me by username wait here until I accept them.
   const { data: pendingInvitations = [], isLoading: invitationsLoading } = useMyInvitations();
@@ -30,6 +32,17 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
   const [showJoinWithCode, setShowJoinWithCode] = useState(false);
   const [joinCode, setJoinCode] = useState('');
 
+  useEffect(() => {
+    if (!showInvite && !showJoinWithCode) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      setShowInvite(false);
+      setShowJoinWithCode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showInvite, showJoinWithCode]);
+
   const handleCreateGroup = async (e) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
@@ -40,7 +53,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
       setShowCreateGroup(false);
     } catch (error) {
       console.error('Failed to create group:', error);
-      alert(errorMessage(error, 'Failed to create group'));
+      toast.error(errorMessage(error, 'Failed to create group'));
     }
   };
 
@@ -52,7 +65,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
       setShowInvite(true);
     } catch (error) {
       console.error('Failed to generate invite code:', error);
-      alert('Failed to generate invite code');
+      toast.error('Failed to generate invite code');
     }
   };
 
@@ -66,10 +79,10 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
         username: inviteUsername,
       });
       setInviteUsername('');
-      alert('Invitation sent! They can accept it from their groups page.');
+      toast.success('Invitation sent! They can accept it from their groups page.');
     } catch (error) {
       console.error('Failed to send invitation:', error);
-      alert(error.response?.data?.message || 'Failed to send invitation');
+      toast.error(errorMessage(error, 'Failed to send invitation'));
     }
   };
 
@@ -86,7 +99,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
       await leaveGroup.mutateAsync(groupId);
     } catch (error) {
       console.error('Failed to leave group:', error);
-      alert(errorMessage(error, 'Failed to leave group'));
+      toast.error(errorMessage(error, 'Failed to leave group'));
     }
   };
 
@@ -98,10 +111,10 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
       await acceptInvitation.mutateAsync(joinCode.trim());
       setJoinCode('');
       setShowJoinWithCode(false);
-      alert('Successfully joined the group!');
+      toast.success('Successfully joined the group!');
     } catch (error) {
       console.error('Failed to join group:', error);
-      alert(errorMessage(error, 'Invalid or expired invitation code'));
+      toast.error(errorMessage(error, 'Invalid or expired invitation code'));
     }
   };
 
@@ -110,7 +123,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
       await acceptInvitation.mutateAsync(code);
     } catch (error) {
       console.error('Failed to accept invitation:', error);
-      alert(errorMessage(error, 'Failed to accept invitation'));
+      toast.error(errorMessage(error, 'Failed to accept invitation'));
     }
   };
 
@@ -179,6 +192,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
                 value={newGroupName}
                 onChange={(e) => setNewGroupName(e.target.value)}
                 placeholder="Enter group name..."
+                aria-label="Group name"
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg mb-3 focus:ring-2 focus:ring-blue-500"
                 autoFocus
               />
@@ -292,7 +306,12 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
 
         {/* Invite Modal */}
         {showInvite && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Invite members"
+            className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          >
             <div className="bg-white rounded-lg p-6 max-w-md w-full">
               <h3 className="text-xl font-bold text-gray-800 mb-4">Invite Members</h3>
 
@@ -304,10 +323,12 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
                     type="text"
                     value={inviteCode}
                     readOnly
+                    aria-label="Invitation code"
                     className="flex-1 px-4 py-2 border border-gray-300 rounded-lg bg-gray-50"
                   />
                   <button
                     onClick={handleCopyInviteCode}
+                    aria-label={copiedCode ? 'Invitation code copied' : 'Copy invitation code'}
                     className="flex items-center gap-2 bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition"
                   >
                     {copiedCode ? <Check size={18} /> : <Copy size={18} />}
@@ -324,6 +345,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
                     value={inviteUsername}
                     onChange={(e) => setInviteUsername(e.target.value)}
                     placeholder="Enter username..."
+                    aria-label="Username to invite"
                     className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
                   />
                   <button
@@ -351,7 +373,12 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
 
         {/* Join with Code Modal */}
         {showJoinWithCode && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Join group with code"
+            className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50"
+          >
             <div className="bg-white rounded-lg p-6 max-w-md w-full">
               <h3 className="text-xl font-bold text-gray-800 mb-4">Join Group with Code</h3>
 
@@ -362,6 +389,7 @@ const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value)}
                   placeholder="Enter invitation code..."
+                  aria-label="Invitation code"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg mb-4 focus:ring-2 focus:ring-blue-500"
                   autoFocus
                 />

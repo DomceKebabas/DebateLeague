@@ -38,7 +38,7 @@ const TurnIndicator = ({ turn, isMyTurn }) => {
       <div className="flex items-center justify-between">
         <div className="flex-1">
           <div className="text-sm opacity-90 mb-1 flex items-center gap-2">
-            <span className="bg-white bg-opacity-20 px-2 py-1 rounded">
+            <span className="bg-white/20 px-2 py-1 rounded">
               Turn #{turn.turnNumber}
             </span>
             {turn.isLeaderTurn && (
@@ -68,7 +68,7 @@ const TurnIndicator = ({ turn, isMyTurn }) => {
         </div>
       </div>
       {isMyTurn && (
-        <div className="mt-3 bg-white bg-opacity-20 px-4 py-2 rounded text-center">
+        <div className="mt-3 bg-white/20 px-4 py-2 rounded text-center">
           <p className="text-sm font-medium">Submit your argument below before time runs out!</p>
         </div>
       )}

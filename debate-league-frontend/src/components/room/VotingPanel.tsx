@@ -1,4 +1,5 @@
 import type { Vote } from '../../api/types';
+import { useToast } from '../Toast';
 import { errorMessage, useCreateTeams, useVote } from '../../api/queries';
 
 interface Props {
@@ -12,13 +13,14 @@ interface Props {
 export default function VotingPanel({ groupId, debateId, votes, myVote, isOwner }: Props) {
   const vote = useVote(groupId, debateId);
   const createTeams = useCreateTeams(groupId, debateId);
+  const toast = useToast();
 
   const handleVote = async (isPro: boolean) => {
     try {
       await vote.mutateAsync(isPro);
     } catch (error) {
       console.error('Failed to vote:', error);
-      alert(errorMessage(error, 'Failed to vote'));
+      toast.error(errorMessage(error, 'Failed to vote'));
     }
   };
 
@@ -27,7 +29,7 @@ export default function VotingPanel({ groupId, debateId, votes, myVote, isOwner 
       await createTeams.mutateAsync();
     } catch (error) {
       console.error('Failed to create teams:', error);
-      alert(errorMessage(error, 'Failed to create teams'));
+      toast.error(errorMessage(error, 'Failed to create teams'));
     }
   };
 

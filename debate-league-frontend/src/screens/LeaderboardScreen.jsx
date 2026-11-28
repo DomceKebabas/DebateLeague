@@ -97,21 +97,21 @@ const LeaderboardScreen = ({ groupId, onBack }) => {
               </div>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-white bg-opacity-20 rounded-lg p-3">
+              <div className="bg-white/20 rounded-lg p-3">
                 <div className="text-sm opacity-90">Rank</div>
                 <div className="text-3xl font-bold">#{myStats.rank || 'N/A'}</div>
               </div>
-              <div className="bg-white bg-opacity-20 rounded-lg p-3">
+              <div className="bg-white/20 rounded-lg p-3">
                 <div className="text-sm opacity-90">Total Score</div>
                 <div className="text-3xl font-bold">{myStats.totalScore || 0}</div>
               </div>
-              <div className="bg-white bg-opacity-20 rounded-lg p-3">
+              <div className="bg-white/20 rounded-lg p-3">
                 <div className="text-sm opacity-90">Wins / Losses</div>
                 <div className="text-3xl font-bold">
                   {myStats.wins || 0} / {myStats.losses || 0}
                 </div>
               </div>
-              <div className="bg-white bg-opacity-20 rounded-lg p-3">
+              <div className="bg-white/20 rounded-lg p-3">
                 <div className="text-sm opacity-90">Win Rate</div>
                 <div className="text-3xl font-bold">
                   {myStats.winRate ? `${(myStats.winRate * 100).toFixed(0)}%` : '0%'}
@@ -151,7 +151,7 @@ const LeaderboardScreen = ({ groupId, onBack }) => {
                         key={entry.userId || index}
                         className={`border-b ${getRankColor(rank)} ${
                           isCurrentUser ? 'border-2 border-blue-500' : 'border-gray-100'
-                        } hover:bg-opacity-80 transition`}
+                        } hover:opacity-90 transition`}
                       >
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-2">

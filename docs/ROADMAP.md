@@ -25,7 +25,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 3 | Domain debt | ✅ Merged | PR #25 |
 | 4 | Technical debt and security | ✅ Merged (squashed) | PR #26 |
 | 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
-| 6 | Frontend (Vite, TS, Router, TanStack Query) | In progress: steps 1 (Vite, TS, Tailwind v4, Vitest, ESLint), 2 (React Router), 3 (OpenAPI types, TanStack Query) and 4 (debate room split) done | `phase6/frontend` |
+| 6 | Frontend (Vite, TS, Router, TanStack Query) | ✅ Merged (PR #29, squashed). Polish in progress on `phase6/frontend-polish`; Playwright still open | PR #29 |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
@@ -46,27 +46,19 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Branch `phase6/frontend` off `main`.
+Phase 6 is merged (#29). The polish branch `phase6/frontend-polish` adds what the main PR left out: client-side sign-up rules (`utils/validation.ts`, mirrors the DTO attributes), toasts instead of `alert()`, an error boundary, a first accessibility pass (labels, dialog roles, Escape to close, live regions) and a fix for Tailwind v4 dropping `bg-opacity-*` (the modal overlays were opaque after the migration).
 
-Progress on `phase6/frontend`: **step 1 done** (Vite 8, TypeScript with `allowJs`, a single Tailwind v4 via `@tailwindcss/vite` with the theme in `@theme`, Vitest, ESLint flat config, Prettier; CRA removed; env vars are now `VITE_API_URL` and `VITE_HUB_URL`; CI runs lint, test and build without `CI=false`). Gzipped CSS went from about 320 kB to 6 kB. Checked: build, lint (0 errors, 16 warnings), 5 unit tests, and the login screen renders in a browser. **Not checked**: a full click-through against the API. **Step 2 done**: React Router v7 with protected routes, deep links that survive the login redirect, `/join/:code` (accepts the invitation code), and no `window.location` reload on sign-out (an `auth:signed-out` event instead). 9 unit tests; checked in a browser that an anonymous deep link lands on `/login`; not checked against the API. **Step 3 done**: `[ProducesResponseType<T>]` on every controller action plus named response records (the OpenAPI document had no response types before; JSON bodies are unchanged and all 165 backend tests pass); `openapi.json` is committed and `npm run gen:api` writes `src/api/schema.d.ts`; TanStack Query hooks for groups, invitations, leaderboard, stats and debate results; the cache clears on login/logout; `DebateEvaluated` invalidates results and leaderboards. Dependencies added: `@tanstack/react-query`, `openapi-typescript` (dev); TypeScript pinned to 5.9 because `openapi-typescript` does not support 6. Checked in a browser against the real API on PostgreSQL: register, redirect, create group (refetch), leaderboard, debate room load, page reload keeps the session. Not checked: a full two-player debate. **Step 4 done**: `DebateRoomScreen` (577 lines of manual fetching and a hand-rolled polling interval) is now a short composition of `components/room/*` (header with connection status, voting, summary, evaluation banner, results, no-debate) on top of query hooks; polling happens only while the debate is `AwaitingEvaluation`/`Evaluating`; `ChatPanel` uses `useMessages` with SignalR pushes written into the cache; `AuthContext` and `SignalRContext` are TypeScript; SignalR shows its status and rejoins groups and reloads data after a reconnect; Create Teams and Create Debate show only to the group owner. Checked in a browser against the real API on PostgreSQL with two players (owner in the UI, second player through the API): create debate, vote, create teams, start, argue, live chat push, automatic move to results after the last argument (mock scorer), details view. That run found one bug, fixed with a test: an evaluated debate still showed the "AI is evaluating" banner in the details view. Not checked: a forced SignalR reconnect, or two real browser sessions. Remaining: then the leftovers below and Playwright.
+Still open in Phase 6: **Playwright end-to-end tests** (new dev dependency, ask the owner first; the plan is two browser contexts playing one debate on the compose stack, run in CI) and MSW for component tests (also a new dependency). Not yet checked: a forced SignalR reconnect, two real browser sessions, and a visual review of every screen after the Tailwind v4 move (utility renames such as `shadow` and `rounded` keep working, but nobody has compared screens side by side).
 
-Phase 6 also has to cover what the earlier phases left for the frontend:
-- Show "Create Teams" only to the group owner (non-owners now get a 403 alert).
-- Client-side password rule (8+ characters) and username rule (3 to 30), shown before submitting; the server's messages are in the `message` field of errors.
-- The new auth flow in `services/api.js`: access token in `sessionStorage`, refresh on a 401 through the `dl_rt_<userId>` cookie (the body of `/Auth/refresh` and `/Auth/logout` is `{ userId }`), `auth:token-refreshed` event so SignalR reconnects with the new token. The plan says to keep the token in memory instead; one account per tab must keep working (that is why the cookie is per user).
-- Pending invitations (`GET /Invitation/mine`, accept with `POST /Invitation/{code}/accept`) exist in `GroupsScreen.js` only; the router plan needs a `/join/:code` route.
-- The two `exhaustive-deps` warnings, the failing CRA boilerplate test, and the three Tailwind versions (see CLAUDE.md, fragile areas).
-- The SignalR hub only lets members join a group or debate room (`JoinGroup`, `JoinDebate` throw a `HubException` otherwise).
-
-After Phase 6 the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle` migration step, Dependabot, branch protection), then Phase 9 (release checklist). Phase 7 (testing) continues throughout; its frontend part (Vitest, MSW, Playwright) belongs with Phase 6.
+After that the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle` migration step, Dependabot, branch protection; needs D14 and D15 from the owner), then Phase 9 (release checklist). Phase 7 (testing) continues throughout.
 
 ## Session handoff (read this when starting a new session)
 
-State at the end of the Phase 5 session (2026-11-25):
-- `main` has Phases 0 to 5 (#27 was squash-merged). Nothing else is in flight. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
-- 165 tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s). `dotnet build` has 0 warnings and warnings are errors. The frontend builds with `npm run build` (use `CI=false` until Phase 6); its tests do not run.
-- Open decisions: only **D13** (Phase 6), D14 (hosting, Phase 8) and D15 (SignalR scale-out, Phase 8). A2 (production hosting) is also undecided.
-- Nothing has been run end to end in a browser since Phase 3; the frontend changes of Phases 3 and 4 (`GroupsScreen.js` invitations, `api.js` refresh, `AuthContext.js`) are only build-checked.
+State after the Phase 6 session (2026-11-28):
+- `main` has Phases 0 to 6 (#29 was squash-merged). The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
+- 165 backend tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s; `dotnet build` has 0 warnings and warnings are errors). The frontend has `npm run lint` (0 errors), `npm run typecheck`, `npm test` (Vitest) and `npm run build`; CI runs them.
+- Open decisions: D14 (hosting, Phase 8), D15 (SignalR scale-out, Phase 8) and A2 (production hosting).
+- The app was played end to end in a browser in the Phase 6 session (register, group, invitation, debate with two players, live chat, evaluation with the mock scorer). Run the API locally for a check with throwaway env vars instead of user-secrets: `JWT__SigningKey`, `ConnectionStrings__Default` and `ASPNETCORE_ENVIRONMENT=Development`, from `DebateLeague.API/`.
 
 How the previous sessions worked (keep doing this):
 - One branch per phase, `phaseN/<name>`; commit in steps; push the branch; open a PR with `gh`. The owner merges, and has been using squash merges, which is why a stacked branch needs `git rebase --onto origin/main <last-commit-already-in-main> <branch>` afterwards (then a `--force-with-lease` push, which needs the owner's OK).

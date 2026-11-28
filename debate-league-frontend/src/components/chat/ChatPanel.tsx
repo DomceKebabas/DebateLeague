@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useSignalR } from '../../contexts/SignalRContext';
 import { errorMessage, roomKeys, useMessages, useSendMessage } from '../../api/queries';
 import type { Message } from '../../api/types';
+import { useToast } from '../../components/Toast';
 import { formatDateTime } from '../../utils/dateFormatter';
 
 interface Props {
@@ -20,6 +21,7 @@ export default function ChatPanel({ groupId, debateId = null }: Props) {
   const { user } = useAuth();
   const { connection, isConnected, joinGroup } = useSignalR();
   const queryClient = useQueryClient();
+  const toast = useToast();
 
   const { data: messages = [], isLoading } = useMessages(groupId, debateId);
   const sendMessage = useSendMessage(groupId, debateId);
@@ -54,7 +56,7 @@ export default function ChatPanel({ groupId, debateId = null }: Props) {
       setNewMessage('');
     } catch (error) {
       console.error('Failed to send message:', error);
-      alert(errorMessage(error, 'Failed to send message'));
+      toast.error(errorMessage(error, 'Failed to send message'));
     }
   };
 

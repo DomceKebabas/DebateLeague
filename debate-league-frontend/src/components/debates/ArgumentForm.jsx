@@ -65,6 +65,7 @@ const ArgumentForm = ({
         <textarea
           className="w-full border-2 border-gray-300 rounded-lg p-4 mb-3 h-48 focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
           placeholder="Write your argument here... Make it count!"
+          aria-label="Your argument"
           value={content}
           onChange={(e) => setContent(e.target.value)}
           disabled={submitting}
@@ -134,7 +135,7 @@ const ArgumentForm = ({
         </div>
 
         {error && (
-          <div className="mt-4 flex items-center gap-2 text-red-600 bg-red-50 p-3 rounded-lg">
+          <div role="alert" className="mt-4 flex items-center gap-2 text-red-600 bg-red-50 p-3 rounded-lg">
             <AlertCircle size={20} />
             <span className="text-sm font-medium">{error}</span>
           </div>

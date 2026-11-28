@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Users } from 'lucide-react';
+import { useToast } from '../Toast';
 import { errorMessage, useCreateDebate } from '../../api/queries';
 
 interface Props {
@@ -12,6 +13,7 @@ export default function NoActiveDebate({ groupId, isOwner }: Props) {
   const [showForm, setShowForm] = useState(false);
   const [topic, setTopic] = useState('');
   const createDebate = useCreateDebate(groupId);
+  const toast = useToast();
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -22,7 +24,7 @@ export default function NoActiveDebate({ groupId, isOwner }: Props) {
       setShowForm(false);
     } catch (error) {
       console.error('Failed to create debate:', error);
-      alert(errorMessage(error, 'Failed to create debate'));
+      toast.error(errorMessage(error, 'Failed to create debate'));
     }
   };
 
