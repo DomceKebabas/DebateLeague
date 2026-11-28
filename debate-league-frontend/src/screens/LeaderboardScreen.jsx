@@ -1,49 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api';
+import { useLeaderboard, useUserStats } from '../api/queries';
 import { ArrowLeft, Trophy, Medal, Award, TrendingUp } from 'lucide-react';
 
 const LeaderboardScreen = ({ groupId, onBack }) => {
   const { user } = useAuth();
-  const [leaderboard, setLeaderboard] = useState([]);
-  const [myStats, setMyStats] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [view, setView] = useState(groupId ? 'group' : 'global');
-
-  useEffect(() => {
-    fetchLeaderboard();
-  }, [view, groupId]);
-
-  const fetchLeaderboard = async () => {
-    try {
-      setLoading(true);
-
-      // Fetch leaderboard
-      const endpoint =
-        view === 'global'
-          ? '/Leaderboard/global?top=100'
-          : `/Leaderboard/group/${groupId}?top=100`;
-      const response = await api.get(endpoint);
-      setLeaderboard(response.data || []);
-
-      // Fetch user stats
-      if (user) {
-        const statsEndpoint = groupId
-          ? `/Leaderboard/user/${user.id}/stats?groupId=${groupId}`
-          : `/Leaderboard/user/${user.id}/stats`;
-        try {
-          const statsResponse = await api.get(statsEndpoint);
-          setMyStats(statsResponse.data);
-        } catch (err) {
-          console.log('No stats available');
-        }
-      }
-    } catch (error) {
-      console.error('Failed to fetch leaderboard:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const scopeGroupId = view === 'group' ? groupId : null;
+  const { data: leaderboard = [], isLoading: loading } = useLeaderboard(scopeGroupId);
+  const { data: myStats } = useUserStats(user?.id, scopeGroupId);
 
   const getRankIcon = (rank) => {
     if (rank === 1) return <Trophy className="text-yellow-500" size={24} />;

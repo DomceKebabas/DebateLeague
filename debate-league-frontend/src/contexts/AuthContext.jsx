@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 
 const AuthContext = createContext(null);
@@ -12,6 +13,7 @@ export const useAuth = () => {
 };
 
 export const AuthProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,12 +39,13 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     const onSignedOut = () => {
+      queryClient.clear();
       setToken(null);
       setUser(null);
     };
     window.addEventListener('auth:signed-out', onSignedOut);
     return () => window.removeEventListener('auth:signed-out', onSignedOut);
-  }, []);
+  }, [queryClient]);
 
   const login = async (email, password) => {
     try {
@@ -53,6 +56,7 @@ export const AuthProvider = ({ children }) => {
       sessionStorage.setItem('token', newToken);
       sessionStorage.setItem('user', JSON.stringify(newUser));
 
+      queryClient.clear();
       setToken(newToken);
       setUser(newUser);
 
@@ -78,6 +82,7 @@ export const AuthProvider = ({ children }) => {
       sessionStorage.setItem('token', newToken);
       sessionStorage.setItem('user', JSON.stringify(newUser));
 
+      queryClient.clear();
       setToken(newToken);
       setUser(newUser);
 
@@ -97,6 +102,7 @@ export const AuthProvider = ({ children }) => {
     }
     sessionStorage.removeItem('token');
     sessionStorage.removeItem('user');
+    queryClient.clear();
     setToken(null);
     setUser(null);
   };

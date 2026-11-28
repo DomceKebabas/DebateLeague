@@ -1,5 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './api/queries';
 import { AuthProvider } from './contexts/AuthContext';
 import { SignalRProvider } from './contexts/SignalRContext';
 import { LoginRoute, ProtectedRoute } from './components/AuthChecker';
@@ -38,27 +40,41 @@ function DebateRoute() {
 function LeaderboardRoute() {
   const { groupId } = useParams();
   const navigate = useNavigate();
-  return <LeaderboardScreen groupId={groupId ? Number(groupId) : null} onBack={() => navigate('/groups')} />;
+  return (
+    <LeaderboardScreen
+      groupId={groupId ? Number(groupId) : null}
+      onBack={() => navigate('/groups')}
+    />
+  );
 }
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <SignalRProvider>
-          <Routes>
-            <Route path="/login" element={<LoginRoute><LoginScreen /></LoginRoute>} />
-            <Route element={<ProtectedRoute />}>
-              <Route path="/groups" element={<GroupsRoute />} />
-              <Route path="/groups/:groupId" element={<DebateRoute />} />
-              <Route path="/groups/:groupId/leaderboard" element={<LeaderboardRoute />} />
-              <Route path="/leaderboard" element={<LeaderboardRoute />} />
-              <Route path="/join/:code" element={<JoinScreen />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/groups" replace />} />
-          </Routes>
-        </SignalRProvider>
-      </AuthProvider>
-    </BrowserRouter>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AuthProvider>
+          <SignalRProvider>
+            <Routes>
+              <Route
+                path="/login"
+                element={
+                  <LoginRoute>
+                    <LoginScreen />
+                  </LoginRoute>
+                }
+              />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/groups" element={<GroupsRoute />} />
+                <Route path="/groups/:groupId" element={<DebateRoute />} />
+                <Route path="/groups/:groupId/leaderboard" element={<LeaderboardRoute />} />
+                <Route path="/leaderboard" element={<LeaderboardRoute />} />
+                <Route path="/join/:code" element={<JoinScreen />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/groups" replace />} />
+            </Routes>
+          </SignalRProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }

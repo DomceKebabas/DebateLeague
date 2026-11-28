@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { createConnection, startConnection, stopConnection } from '../services/signalRService';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './AuthContext';
 
 const SignalRContext = createContext(null);
@@ -16,6 +17,20 @@ export const SignalRProvider = ({ children }) => {
   const { token, isAuthenticated } = useAuth();
   const [connection, setConnection] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
+  const queryClient = useQueryClient();
+
+  // Server pushes turn into cache invalidations: a finished debate changes its result, the
+  // evaluations and every leaderboard.
+  useEffect(() => {
+    if (!connection) return undefined;
+    const onDebateEvaluated = (debateId) => {
+      queryClient.invalidateQueries({ queryKey: ['debate', debateId] });
+      queryClient.invalidateQueries({ queryKey: ['leaderboard'] });
+      queryClient.invalidateQueries({ queryKey: ['userStats'] });
+    };
+    connection.on('DebateEvaluated', onDebateEvaluated);
+    return () => connection.off('DebateEvaluated', onDebateEvaluated);
+  }, [connection, queryClient]);
 
   useEffect(() => {
     if (isAuthenticated && token) {

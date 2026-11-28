@@ -1,55 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import api from '../../services/api';
+import { useDebateEvaluations, useDebateResult } from '../../api/queries';
 import { Trophy, TrendingUp, Users, MessageSquare, Star } from 'lucide-react';
 
 const DebateResults = ({ debateId, onBack }) => {
   const { user } = useAuth();
-  const [results, setResults] = useState(null);
-  const [individualEvals, setIndividualEvals] = useState([]);
-  const [myEval, setMyEval] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchResults();
-  }, [debateId]);
-
-  const fetchResults = async () => {
-    try {
-      setLoading(true);
-
-      // Fetch debate results
-      const resultRes = await api.get(`/Debate/${debateId}/result`);
-      setResults(resultRes.data);
-
-      // Fetch all team members to get individual evaluations
-      const teamsRes = await api.get(`/Team/debate/${debateId}`);
-      const teams = teamsRes.data || [];
-
-      const allMembers = teams.flatMap(t => t.members);
-      const evaluations = [];
-
-      for (const member of allMembers) {
-        try {
-          const evalRes = await api.get(`/AI/individual/${debateId}/${member.userId}`);
-          evaluations.push(evalRes.data);
-        } catch (err) {
-          console.log(`No evaluation for ${member.username}`);
-        }
-      }
-
-      setIndividualEvals(evaluations);
-
-      // Find my evaluation
-      const myEvaluation = evaluations.find(e => e.userId === user?.id);
-      setMyEval(myEvaluation);
-
-    } catch (error) {
-      console.error('Failed to fetch results:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { data: results, isLoading: resultLoading } = useDebateResult(debateId);
+  const { data: individualEvals = [], isLoading: evalsLoading } = useDebateEvaluations(debateId);
+  const loading = resultLoading || evalsLoading;
+  const myEval = individualEvals.find((e) => e.userId === user?.id);
 
   if (loading) {
     return (
