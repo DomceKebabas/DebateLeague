@@ -35,6 +35,15 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener('auth:token-refreshed', onRefreshed);
   }, []);
 
+  useEffect(() => {
+    const onSignedOut = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener('auth:signed-out', onSignedOut);
+    return () => window.removeEventListener('auth:signed-out', onSignedOut);
+  }, []);
+
   const login = async (email, password) => {
     try {
       const response = await api.post('/Auth/login', { email, password });

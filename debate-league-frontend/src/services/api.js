@@ -57,7 +57,8 @@ const refreshAccessToken = () => {
 const signOutLocally = () => {
   sessionStorage.removeItem('token');
   sessionStorage.removeItem('user');
-  window.location.href = '/';
+  // AuthProvider clears its state and the router sends the user to /login (no page reload).
+  window.dispatchEvent(new Event('auth:signed-out'));
 };
 
 // Response interceptor to handle 401 errors

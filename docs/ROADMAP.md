@@ -25,7 +25,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 3 | Domain debt | ✅ Merged | PR #25 |
 | 4 | Technical debt and security | ✅ Merged (squashed) | PR #26 |
 | 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
-| 6 | Frontend (Vite, TS, Router, TanStack Query) | In progress: step 1 done (Vite, TypeScript, Tailwind v4, Vitest, ESLint) | `phase6/frontend` |
+| 6 | Frontend (Vite, TS, Router, TanStack Query) | In progress: steps 1 (Vite, TS, Tailwind v4, Vitest, ESLint) and 2 (React Router) done | `phase6/frontend` |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
 | 8 | DevOps | Started (CI and secret scan) | — |
 | 9 | Release checklist | Not started | — |
@@ -48,7 +48,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 Phase 6 (frontend: Vite, TypeScript, React Router, TanStack Query). Branch `phase6/frontend` off `main`.
 
-Progress on `phase6/frontend`: **step 1 done** (Vite 8, TypeScript with `allowJs`, a single Tailwind v4 via `@tailwindcss/vite` with the theme in `@theme`, Vitest, ESLint flat config, Prettier; CRA removed; env vars are now `VITE_API_URL` and `VITE_HUB_URL`; CI runs lint, test and build without `CI=false`). Gzipped CSS went from about 320 kB to 6 kB. Checked: build, lint (0 errors, 16 warnings), 5 unit tests, and the login screen renders in a browser. **Not checked**: a full click-through against the API. Remaining steps, in this order: React Router (with `/join/:code`), `openapi-typescript` types (D13) and TanStack Query with SignalR invalidation, split `DebateRoomScreen`, then the leftovers below and Playwright.
+Progress on `phase6/frontend`: **step 1 done** (Vite 8, TypeScript with `allowJs`, a single Tailwind v4 via `@tailwindcss/vite` with the theme in `@theme`, Vitest, ESLint flat config, Prettier; CRA removed; env vars are now `VITE_API_URL` and `VITE_HUB_URL`; CI runs lint, test and build without `CI=false`). Gzipped CSS went from about 320 kB to 6 kB. Checked: build, lint (0 errors, 16 warnings), 5 unit tests, and the login screen renders in a browser. **Not checked**: a full click-through against the API. **Step 2 done**: React Router v7 with protected routes, deep links that survive the login redirect, `/join/:code` (accepts the invitation code), and no `window.location` reload on sign-out (an `auth:signed-out` event instead). 9 unit tests; checked in a browser that an anonymous deep link lands on `/login`; not checked against the API. Remaining steps, in this order: `openapi-typescript` types (D13) and TanStack Query with SignalR invalidation, split `DebateRoomScreen`, then the leftovers below and Playwright.
 
 Phase 6 also has to cover what the earlier phases left for the frontend:
 - Show "Create Teams" only to the group owner (non-owners now get a 403 alert).

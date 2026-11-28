@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 
-const LoginScreen = ({ onNavigate }) => {
+const LoginScreen = () => {
   const [isLogin, setIsLogin] = useState(true);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -29,9 +29,8 @@ const LoginScreen = ({ onNavigate }) => {
         result = await register(username, email, password);
       }
 
-      if (result.success) {
-        onNavigate('groups');
-      } else {
+      // On success the router redirects (LoginRoute); only failures are shown here.
+      if (!result.success) {
         setError(result.error);
       }
     } catch (err) {

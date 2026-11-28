@@ -37,7 +37,7 @@ DebateLeague.Infrastructure  DebateDbContext + migrations (Persistence/), OpenAI
 DebateLeague.API             Program.cs (composition only), controllers, SignalR hub + SignalRDebateNotifier,
                              HttpContextCurrentUser.
 DebateLeague.Tests           Domain, Application, AI-parsing, migration and API integration tests.
-debate-league-frontend/      Vite SPA. Screen switching through state in App.jsx (no router yet).
+debate-league-frontend/      Vite SPA. React Router (`App.jsx`): `/login`, `/groups`, `/groups/:groupId` (debate room), `/groups/:groupId/leaderboard`, `/leaderboard`, `/join/:code`. Guards are in `components/AuthChecker.jsx`; a 401 that cannot be refreshed fires `auth:signed-out` (no page reload).
 ```
 
 - **Data access (D1):** services take `IAppDbContext` (Application) and use EF LINQ on its `DbSet`s. `DebateDbContext` (Infrastructure) implements it. There are no repositories.
