@@ -27,7 +27,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | ✅ Merged (PR #29, squashed). Polish in progress on `phase6/frontend-polish`; Playwright still open | PR #29 |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
-| 8 | DevOps | In progress: containers, production compose, Dependabot, CodeQL and CI gates done on `phase8/devops`; CD, branch protection, backups and the runbook open | `phase8/devops` |
+| 8 | DevOps | Code done on `phase8/devops` (PR #33): images, compose, Caddy, release/deploy/rollback workflows, backups and restore, Dependabot, CodeQL, CI gates, runbook. Still open: your GitHub and VPS setup, and the first real release to prove the pipeline | PR #33 |
 | 9 | Release checklist | Not started | — |
 
 ### Open actions for the owner
@@ -35,6 +35,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 - [ ] Confirm **both** leaked OpenAI keys are revoked: the keys ending `...k8UA` and `...FX4A`.
 - [ ] Ask GitHub Support to purge the 22 old PR refs (`refs/pull/1`–`22`), which still point at pre-rewrite history with the keys. Old commit SHAs: `f1cb25df`, `b906d22f`, `3ab594b6`, `ba7643ef`, `9ed70c27`.
 - [ ] Turn on secret scanning and push protection: GitHub → Settings → Code security.
+- [ ] Set up the VPS, DNS, Caddy, the two stack `.env` files and the GitHub environments, secrets and variables exactly as `docs/DEPLOYMENT.md` section 1 says. Nothing in `release.yml` has run yet.
 - [ ] Branch protection on `main` (Settings → Branches): require the CI jobs (`Backend`, `Frontend`, `End-to-end`, `Docker images`, `gitleaks`) and a PR before merging.
 - [ ] Turn on Dependabot alerts and security updates (Settings → Code security) so the weekly update PRs and advisories appear.
 - [ ] Re-clone any other copies of the repo, because their history was rewritten.
@@ -48,20 +49,20 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 6 is fully merged except the optional MSW component tests (a new dependency, ask first). Phase 8 (DevOps) is under way on `phase8/devops`.
+Phase 8 is implemented on `phase8/devops` (PR #33). What is in it: Dockerfiles and the nginx config, `docker-compose.prod.yml`, the VPS layer (`deploy/`: Caddy, a compose override, `deploy.sh`, `backup.sh`, `restore.sh`), the `release`, `deploy-stack` and `rollback` workflows, Dependabot, CodeQL, CI gates (vulnerable packages, `npm audit`, an image build job), JSON logs, `docs/DEPLOYMENT.md`, `SECURITY.md` and `CHANGELOG.md`. It also fixes a real bug that only shows up behind a proxy: the API trusted `X-Forwarded-For` from loopback only, so behind nginx every user would have shared one rate-limit bucket; nginx now resolves the real client address and sends exactly one.
 
-**Phase 8 done so far (host-agnostic):** `docker/api.Dockerfile` (multi-stage; non-root; a bash health check; a `migrate` target that builds an EF Core migration bundle into a one-shot image), `docker/web.Dockerfile` + `docker/nginx.conf` (the SPA on unprivileged nginx; same-origin `/api` and WebSocket `/chathub` proxying; SPA fallback; cache headers), `docker-compose.prod.yml` + `.env.example` (db, migrate, api, web; only web publishes a port), `.github/dependabot.yml`, `.github/workflows/codeql.yml`, and CI gates: fail on vulnerable NuGet packages, `npm audit --omit=dev --audit-level=high`, and a `docker` job that builds all three images. The frontend lockfile was refreshed with `npm audit fix` (4 advisories in axios, form-data, follow-redirects and ws; `package.json` unchanged). Checked locally: all three images build; the compose stack came up in order (migration exit 0, API healthy, both containers non-root); through nginx the SPA, a deep link, register, an authenticated and an anonymous call, SignalR negotiation and a WebSocket upgrade (101) all worked. **Not checked:** the new CI jobs and CodeQL on GitHub (first run is the PR), the Playwright suite against the container stack, image scanning.
+**Verified locally with real containers:** the images build; the stack comes up in order; both app containers are non-root; through Caddy (HTTPS with its internal CA), nginx and the API: the SPA, a deep link, register, create group, SignalR negotiation and a WebSocket upgrade; per-client rate limits; JSON logs; `deploy.sh` for a first deploy and a second one (backup taken, `.deployed-tag` written); `backup.sh` from another directory; `restore.sh` rehearsal and a live restore (a group created after the backup disappeared, the API came back healthy); `recompute-stats` inside the container.
 
-**Phase 8 still open:** CD on a `v*` tag (push images to GHCR, publish the migration bundle, deploy to staging then production with manual approval; needs **D14**, the hosting platform), branch protection on `main` (a GitHub setting the owner turns on, see "Open actions"), JSON logs, Postgres backups with a tested restore, SignalR scale-out notes (**D15**), `README` deploy section, `CHANGELOG.md`, `SECURITY.md` and the runbook (deployment, rollback, key rotation, stats recompute).
+**Not verified (cannot be, without your server and GitHub settings):** the three new workflows and CodeQL on GitHub, the SSH/scp deploy, GHCR push and pull, Let's Encrypt issuance, the production approval gate, image vulnerability scanning, and the Playwright suite against the container stack. The first real run is the first release, so tag a release candidate (`v0.1.0-rc1`) on staging first.
 
-Then Phase 9 (release checklist). Phase 7 (testing) continues throughout.
+**Then Phase 9 (release checklist):** keys rotated and the old PR refs purged (your open actions), CI green, a migration applied to staging from the bundle, a backup restore rehearsed on the VPS, tag `v1.0.0`, promote, smoke-test, play one debate. Phase 7 (testing) continues; open items there: the xunit v3 move, a coverage gate on Application and optionally a k6 load test. MSW for component tests needs your OK (new dependency).
 
 ## Session handoff (read this when starting a new session)
 
 State after the Phase 6 session and the start of Phase 8 (2026-11-28):
 - `main` has Phases 0 to 6 including the polish (#30) and the Playwright tests (#32). Note: a PR stacked on a branch that is then squash-merged lands in that dead branch, not in `main` (#31 did); retarget before merging. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
 - 165 backend tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s; `dotnet build` has 0 warnings and warnings are errors). The frontend has `npm run lint` (0 errors), `npm run typecheck`, `npm test` (Vitest) and `npm run build`; CI runs them.
-- Open decisions: D14 (hosting, Phase 8), D15 (SignalR scale-out, Phase 8) and A2 (production hosting).
+- Open decisions: none. D14 to D17 (hosting, SignalR scale-out, TLS, staging) are decided and logged.
 - The app was played end to end in a browser in the Phase 6 session (register, group, invitation, debate with two players, live chat, evaluation with the mock scorer). Run the API locally for a check with throwaway env vars instead of user-secrets: `JWT__SigningKey`, `ConnectionStrings__Default` and `ASPNETCORE_ENVIRONMENT=Development`, from `DebateLeague.API/`.
 
 How the previous sessions worked (keep doing this):
@@ -100,6 +101,10 @@ Where things are (details in CLAUDE.md):
 | D10 | Error format | RFC 7807 ProblemDetails from one `IExceptionHandler`, with a `message` field kept for the frontend | 2026-11-24 |
 | D11 | Validation | DataAnnotations on the input DTOs, no new dependency | 2026-11-24 |
 | D13 | API types in the frontend | Generate from the backend OpenAPI with `openapi-typescript` (new dev dependency, approved). Migration order: Vite and TS, Tailwind v4, Router, TanStack Query, split DebateRoomScreen | 2026-11-28 |
+| D14 | Hosting platform | One VPS with Docker Compose (not a managed platform): the compose template is the deployment unit, CD deploys over SSH | 2026-11-28 |
+| D15 | SignalR scale-out | Single API instance, which follows from D14 and from the evaluation worker's single-instance assumption. A Redis backplane or Azure SignalR only if a multi-instance deploy is ever needed | 2026-11-28 (a consequence of D14; the owner was not asked separately) |
+| D16 | TLS on the VPS | Caddy in compose, automatic Let's Encrypt certificates | 2026-11-28 |
+| D17 | Staging | A second stack on the same VPS (own compose project, database and host name); CD goes staging, then production after a manual approval (GitHub environment reviewers) | 2026-11-28 |
 | D6 | Unused domain pieces | Remove the `Question` entity and table, `DebateRound.Result`/`WinnerId`, the `Stance` enum and the Question DTOs | 2026-11-12 |
 
 ## ⚖️ Pending architectural decisions (consult the owner before implementing)
@@ -109,8 +114,6 @@ These are listed in the order they come up. The recommendation is a starting poi
 | # | Phase | Question | Recommendation |
 |---|---|---|---|
 | D13 | 6 | API types in the frontend | **Decided 2026-11-28: `openapi-typescript`** (see the decision log). |
-| D14 | 8 | Hosting platform, when ready | Open (see A2). |
-| D15 | 8 | SignalR scale-out | A single instance first. A Redis backplane or Azure SignalR only when going multi-instance. |
 
 ---
 

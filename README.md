@@ -57,6 +57,10 @@ DebateLeague/
 └── DebateLeague.Tests/        # Unit & integration tests
 ```
 
+## 🚢 Deployment
+
+Production runs on one VPS with Docker Compose: images are built by GitHub Actions when a `vX.Y.Z` tag is pushed, deployed to staging, then to production after a manual approval. Setup, releasing, rollback, backups and key rotation are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Security reports: [`SECURITY.md`](SECURITY.md). Release history: [`CHANGELOG.md`](CHANGELOG.md).
+
 ## 📄 License
 
 MIT

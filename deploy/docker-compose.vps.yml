@@ -1,0 +1,19 @@
+# Overrides for running a stack (staging or production) behind the shared Caddy on the VPS.
+# Used together with docker-compose.prod.yml by deploy/deploy.sh:
+#
+#   docker compose -p debateleague-<stack> -f docker-compose.prod.yml -f docker-compose.vps.yml ...
+#
+# The web container publishes no host port; Caddy reaches it on the shared "edge" network under the
+# alias <stack>-web (set through EDGE_ALIAS, for example "production-web").
+services:
+  web:
+    ports: !reset []
+    networks:
+      default: {}
+      edge:
+        aliases:
+          - ${EDGE_ALIAS:?set EDGE_ALIAS (staging-web or production-web)}
+
+networks:
+  edge:
+    external: true

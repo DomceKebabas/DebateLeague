@@ -1,0 +1,40 @@
+name: Rollback
+
+# Redeploys an earlier release (its images are still in GHCR) to one stack. Run it from the Actions tab.
+# This does not undo database migrations: see "Rollback" in docs/DEPLOYMENT.md before using it on
+# production.
+on:
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: Stack to roll back
+        type: choice
+        options: [staging, production]
+        required: true
+      tag:
+        description: Release tag to deploy, for example v1.0.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prefix:
+    name: Image prefix
+    runs-on: ubuntu-latest
+    outputs:
+      prefix: ${{ steps.meta.outputs.prefix }}
+    steps:
+      - id: meta
+        run: echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" >> "$GITHUB_OUTPUT"
+
+  rollback:
+    name: Roll back ${{ inputs.stack }} to ${{ inputs.tag }}
+    needs: prefix
+    uses: ./.github/workflows/deploy-stack.yml
+    with:
+      stack: ${{ inputs.stack }}
+      tag: ${{ inputs.tag }}
+      prefix: ${{ needs.prefix.outputs.prefix }}
+    secrets: inherit
