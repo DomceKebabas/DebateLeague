@@ -83,8 +83,8 @@ npm run build
 Sukurkite `.env` failą root kataloge:
 
 ```env
-REACT_APP_API_URL=http://localhost:5024/api
-REACT_APP_HUB_URL=http://localhost:5024/chathub
+VITE_API_URL=http://localhost:5024/api
+VITE_HUB_URL=http://localhost:5024/chathub
 ```
 
 ## Struktūra

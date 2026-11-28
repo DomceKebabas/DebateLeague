@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import api from '../../services/api';
-import { Trophy, Award, TrendingUp, Target, Users, MessageSquare, Zap, Star } from 'lucide-react';
+import { Trophy, TrendingUp, Users, MessageSquare, Star } from 'lucide-react';
 
 const DebateResults = ({ debateId, onBack }) => {
   const { user } = useAuth();

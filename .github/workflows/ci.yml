@@ -63,10 +63,11 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Build
-        # CRA treats lint warnings as errors when CI=true. Existing react-hooks/exhaustive-deps
-        # warnings are fixed in Phase 6 (Vite migration); until then, don't fail on them.
-        # Frontend unit tests are not run yet: App.test.js is CRA boilerplate (also Phase 6).
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build (typecheck and bundle)
         run: npm run build
-        env:
-          CI: false

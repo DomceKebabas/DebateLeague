@@ -3,7 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import api from '../services/api';
 import { Users, Plus, LogOut, UserPlus, Copy, Check, Trash2 } from 'lucide-react';
 
-const GroupsScreen = ({ onNavigate, onSelectGroup, onViewLeaderboard }) => {
+const GroupsScreen = ({ onSelectGroup, onViewLeaderboard }) => {
   const { user, logout } = useAuth();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
