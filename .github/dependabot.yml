@@ -1,0 +1,43 @@
+version: 2
+
+# Weekly update PRs. Minor and patch updates are grouped so one PR covers a week of small bumps;
+# major versions arrive on their own so they get a proper review (the stack is pinned on purpose,
+# see CLAUDE.md: framework and major package bumps need the owner's OK).
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /debate-league-frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+    ignore:
+      # openapi-typescript does not support TypeScript 6 yet (see docs/ROADMAP.md, Phase 6).
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    groups:
+      docker-base-images:
+        patterns: ["*"]

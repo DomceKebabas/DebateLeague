@@ -117,6 +117,24 @@ npm run lint && npm run typecheck && npm test   # Vitest; lint has warnings, no 
 npm run test:e2e                         # Playwright; see "End-to-end tests" below
 ```
 
+## Containers and deployment (Phase 8)
+
+Build from the repository root:
+
+```bash
+docker build -f docker/api.Dockerfile -t debateleague-api .                    # the API
+docker build -f docker/api.Dockerfile --target migrate -t debateleague-migrate .  # one-shot EF migration bundle
+docker build -f docker/web.Dockerfile -t debateleague-web .                    # SPA on nginx
+
+cp .env.example .env   # fill in POSTGRES_PASSWORD, JWT_SIGNING_KEY, PUBLIC_ORIGIN
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+```
+
+- Order: db healthy, then `migrate` runs and exits, then `api`, then `web`. The API never applies migrations itself.
+- The browser talks only to nginx (`web`), which proxies `/api` and the WebSocket `/chathub` to the API, so the SPA is built with relative URLs (`VITE_API_URL=/api`, `VITE_HUB_URL=/chathub`) and one image fits every host name. TLS is terminated in front of nginx, which must send `X-Forwarded-Proto`; the API runs with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`.
+- All images run as non-root users. The dev compose file (`docker-compose.yml`, only a database on port 5433) and the production template use different project names so they do not collide.
+- CI builds all three images on every PR, fails on vulnerable NuGet packages and on high advisories in the frontend's runtime dependencies, and CodeQL and Dependabot run weekly.
+
 ## Tests
 
 | Folder | What | Notes |

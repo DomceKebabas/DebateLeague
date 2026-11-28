@@ -27,7 +27,7 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 | 5 | PostgreSQL | ✅ Merged (squashed) | PR #27 |
 | 6 | Frontend (Vite, TS, Router, TanStack Query) | ✅ Merged (PR #29, squashed). Polish in progress on `phase6/frontend-polish`; Playwright still open | PR #29 |
 | 7 | Testing (continuous) | In progress: 165 tests (domain, application, hub, AI parsing and prompts, migration, integration) | — |
-| 8 | DevOps | Started (CI and secret scan) | — |
+| 8 | DevOps | In progress: containers, production compose, Dependabot, CodeQL and CI gates done on `phase8/devops`; CD, branch protection, backups and the runbook open | `phase8/devops` |
 | 9 | Release checklist | Not started | — |
 
 ### Open actions for the owner
@@ -35,6 +35,8 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 - [ ] Confirm **both** leaked OpenAI keys are revoked: the keys ending `...k8UA` and `...FX4A`.
 - [ ] Ask GitHub Support to purge the 22 old PR refs (`refs/pull/1`–`22`), which still point at pre-rewrite history with the keys. Old commit SHAs: `f1cb25df`, `b906d22f`, `3ab594b6`, `ba7643ef`, `9ed70c27`.
 - [ ] Turn on secret scanning and push protection: GitHub → Settings → Code security.
+- [ ] Branch protection on `main` (Settings → Branches): require the CI jobs (`Backend`, `Frontend`, `End-to-end`, `Docker images`, `gitleaks`) and a PR before merging.
+- [ ] Turn on Dependabot alerts and security updates (Settings → Code security) so the weekly update PRs and advisories appear.
 - [ ] Re-clone any other copies of the repo, because their history was rewritten.
 - [ ] Delete `C:\Users\Domce\DebateLeague-backup-2026-11-12\` once GitHub confirms the purge. It contains the old keys.
 - [x] Merge the Phase 0 and Phase 1 PRs (#23, #24).
@@ -46,16 +48,18 @@ This is the plan for taking DebateLeague to a production release. **Read it at t
 
 ### Next up
 
-Phase 6 is merged (#29). The polish branch `phase6/frontend-polish` adds what the main PR left out: client-side sign-up rules (`utils/validation.ts`, mirrors the DTO attributes), toasts instead of `alert()`, an error boundary, a first accessibility pass (labels, dialog roles, Escape to close, live regions) and a fix for Tailwind v4 dropping `bg-opacity-*` (the modal overlays were opaque after the migration).
+Phase 6 is fully merged except the optional MSW component tests (a new dependency, ask first). Phase 8 (DevOps) is under way on `phase8/devops`.
 
-Playwright end-to-end tests are on branch `phase6/e2e` (owner approved the dependency 2026-11-28): two browser contexts play one full debate against the real API on PostgreSQL, plus two smaller flows, and CI has an `e2e` job. Still open: MSW for component tests (a new dependency, ask first). Not yet checked: a forced SignalR reconnect, two real browser sessions, and a visual review of every screen after the Tailwind v4 move (utility renames such as `shadow` and `rounded` keep working, but nobody has compared screens side by side).
+**Phase 8 done so far (host-agnostic):** `docker/api.Dockerfile` (multi-stage; non-root; a bash health check; a `migrate` target that builds an EF Core migration bundle into a one-shot image), `docker/web.Dockerfile` + `docker/nginx.conf` (the SPA on unprivileged nginx; same-origin `/api` and WebSocket `/chathub` proxying; SPA fallback; cache headers), `docker-compose.prod.yml` + `.env.example` (db, migrate, api, web; only web publishes a port), `.github/dependabot.yml`, `.github/workflows/codeql.yml`, and CI gates: fail on vulnerable NuGet packages, `npm audit --omit=dev --audit-level=high`, and a `docker` job that builds all three images. The frontend lockfile was refreshed with `npm audit fix` (4 advisories in axios, form-data, follow-redirects and ws; `package.json` unchanged). Checked locally: all three images build; the compose stack came up in order (migration exit 0, API healthy, both containers non-root); through nginx the SPA, a deep link, register, an authenticated and an anonymous call, SignalR negotiation and a WebSocket upgrade (101) all worked. **Not checked:** the new CI jobs and CodeQL on GitHub (first run is the PR), the Playwright suite against the container stack, image scanning.
 
-After that the order is: Phase 8 (DevOps: Dockerfiles, CD with the `efbundle` migration step, Dependabot, branch protection; needs D14 and D15 from the owner), then Phase 9 (release checklist). Phase 7 (testing) continues throughout.
+**Phase 8 still open:** CD on a `v*` tag (push images to GHCR, publish the migration bundle, deploy to staging then production with manual approval; needs **D14**, the hosting platform), branch protection on `main` (a GitHub setting the owner turns on, see "Open actions"), JSON logs, Postgres backups with a tested restore, SignalR scale-out notes (**D15**), `README` deploy section, `CHANGELOG.md`, `SECURITY.md` and the runbook (deployment, rollback, key rotation, stats recompute).
+
+Then Phase 9 (release checklist). Phase 7 (testing) continues throughout.
 
 ## Session handoff (read this when starting a new session)
 
-State after the Phase 6 session (2026-11-28):
-- `main` has Phases 0 to 6 (#29 was squash-merged). The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
+State after the Phase 6 session and the start of Phase 8 (2026-11-28):
+- `main` has Phases 0 to 6 including the polish (#30) and the Playwright tests (#32). Note: a PR stacked on a branch that is then squash-merged lands in that dead branch, not in `main` (#31 did); retarget before merging. The repository is `DomceKebabas/DebateLeague` on GitHub (private). The owner's git identity is `DNemanis`.
 - 165 backend tests pass (`dotnet test DebateLeague.sln`, needs Docker running, about 40 s; `dotnet build` has 0 warnings and warnings are errors). The frontend has `npm run lint` (0 errors), `npm run typecheck`, `npm test` (Vitest) and `npm run build`; CI runs them.
 - Open decisions: D14 (hosting, Phase 8), D15 (SignalR scale-out, Phase 8) and A2 (production hosting).
 - The app was played end to end in a browser in the Phase 6 session (register, group, invitation, debate with two players, live chat, evaluation with the mock scorer). Run the API locally for a check with throwaway env vars instead of user-secrets: `JWT__SigningKey`, `ConnectionStrings__Default` and `ASPNETCORE_ENVIRONMENT=Development`, from `DebateLeague.API/`.
