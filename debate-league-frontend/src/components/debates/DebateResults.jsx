@@ -44,12 +44,12 @@ const DebateResults = ({ debateId, onBack }) => {
           {tie ? "It's a Tie!" : proWon ? 'PRO Team Wins!' : 'CON Team Wins!'}
         </h2>
         <div className="flex justify-center gap-8 mt-6">
-          <div className="bg-white bg-opacity-20 rounded-lg p-4">
+          <div className="bg-white/20 rounded-lg p-4">
             <div className="text-sm opacity-90">PRO Score</div>
             <div className="text-5xl font-bold">{results.proScore}</div>
           </div>
           <div className="text-4xl font-bold flex items-center">VS</div>
-          <div className="bg-white bg-opacity-20 rounded-lg p-4">
+          <div className="bg-white/20 rounded-lg p-4">
             <div className="text-sm opacity-90">CON Score</div>
             <div className="text-5xl font-bold">{results.conScore}</div>
           </div>
@@ -77,29 +77,29 @@ const DebateResults = ({ debateId, onBack }) => {
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <div className="bg-white bg-opacity-20 rounded-lg p-3">
+            <div className="bg-white/20 rounded-lg p-3">
               <div className="text-sm opacity-90">Total Score</div>
               <div className="text-3xl font-bold">{myEval.totalScore}</div>
               <div className="text-xs opacity-75">out of 1000</div>
             </div>
-            <div className="bg-white bg-opacity-20 rounded-lg p-3">
+            <div className="bg-white/20 rounded-lg p-3">
               <div className="text-sm opacity-90">Content</div>
               <div className="text-3xl font-bold">{myEval.contentScore}</div>
               <div className="text-xs opacity-75">/ 400 (40%)</div>
             </div>
-            <div className="bg-white bg-opacity-20 rounded-lg p-3">
+            <div className="bg-white/20 rounded-lg p-3">
               <div className="text-sm opacity-90">Structure</div>
               <div className="text-3xl font-bold">{myEval.structureScore}</div>
               <div className="text-xs opacity-75">/ 200 (20%)</div>
             </div>
-            <div className="bg-white bg-opacity-20 rounded-lg p-3">
+            <div className="bg-white/20 rounded-lg p-3">
               <div className="text-sm opacity-90">Style</div>
               <div className="text-3xl font-bold">{myEval.styleScore}</div>
               <div className="text-xs opacity-75">/ 200 (20%)</div>
             </div>
           </div>
 
-          <div className="space-y-3 bg-white bg-opacity-10 rounded-lg p-4">
+          <div className="space-y-3 bg-white/10 rounded-lg p-4">
             <div>
               <div className="font-semibold mb-1 flex items-center gap-2">
                 <Trophy size={16} /> Strengths

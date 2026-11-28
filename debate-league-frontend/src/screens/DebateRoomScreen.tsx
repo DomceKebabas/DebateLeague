@@ -19,6 +19,7 @@ import {
   findMyVote,
   isWaitingForEvaluation,
 } from '../utils/debateState';
+import { useToast } from '../components/Toast';
 import TeamDisplay from '../components/debates/TeamDisplay';
 import TurnIndicator from '../components/debates/TurnIndicator';
 import ArgumentForm from '../components/debates/ArgumentForm';
@@ -54,6 +55,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard }:
 
   const initializeTurns = useInitializeTurns(groupId, debateId ?? 0);
   const submitArgument = useSubmitArgument(groupId, debateId ?? 0);
+  const toast = useToast();
 
   // An evaluated debate opens on its results; "View Debate Details" switches to the room for that debate.
   const [detailsOpenFor, setDetailsOpenFor] = useState<number | null>(null);
@@ -73,7 +75,7 @@ export default function DebateRoomScreen({ groupId, onBack, onViewLeaderboard }:
       await initializeTurns.mutateAsync();
     } catch (error) {
       console.error('Failed to initialize turns:', error);
-      alert(errorMessage(error, 'Failed to initialize turns'));
+      toast.error(errorMessage(error, 'Failed to initialize turns'));
     }
   };
 
