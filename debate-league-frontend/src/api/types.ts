@@ -15,3 +15,4 @@ export type IndividualEvaluation = Schemas['IndividualEvaluationReadDto'];
 export type LeaderboardEntry = Schemas['LeaderboardEntryDto'];
 export type UserStats = Schemas['UserStatsDto'];
 export type Message = Schemas['MessageReadDto'];
+export type Vote = Schemas['VoteReadDto'];

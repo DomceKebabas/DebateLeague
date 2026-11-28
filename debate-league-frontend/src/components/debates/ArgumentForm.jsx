@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { errorMessage } from '../../api/queries';
 import { countWords, validateWordLimit } from '../../utils/wordCounter';
 import { Send, AlertCircle } from 'lucide-react';
 
@@ -10,13 +11,10 @@ const ArgumentForm = ({
   teamWordLimit,
 }) => {
   const [content, setContent] = useState('');
-  const [wordCount, setWordCount] = useState(0);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    setWordCount(countWords(content));
-  }, [content]);
+  const wordCount = countWords(content);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -43,9 +41,8 @@ const ArgumentForm = ({
     try {
       await onSubmit(content);
       setContent('');
-      setWordCount(0);
     } catch (err) {
-      setError(err.message || 'Failed to submit argument');
+      setError(errorMessage(err, 'Failed to submit argument'));
     } finally {
       setSubmitting(false);
     }
