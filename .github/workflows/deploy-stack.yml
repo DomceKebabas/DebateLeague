@@ -45,7 +45,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]] || { echo "bad tag"; exit 1; }
           [[ "$PREFIX" =~ ^ghcr\.io/[a-z0-9._-]+/$ ]] || { echo "bad image prefix"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
